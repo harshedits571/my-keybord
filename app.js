@@ -155,6 +155,7 @@ const state = {
   directAudioHistory: new Array(16).fill(0),
   directAudioShiftAcc: 0,
   directPollBusy: false,
+  hasLocalServer: true,
   audioAnalyser: null,
   audioData: null,
   analogActive: false,
@@ -869,7 +870,14 @@ function renderLoop(nowMs) {
 }
 
 async function pollDirectSystemSync() {
-  if (state.directPollBusy) return;
+  if (state.directPollBusy || !state.hasLocalServer) return;
+  const markNoServer = () => {
+    state.hasLocalServer = false;
+    const btn = document.getElementById("startSyncBtn");
+    if (btn) btn.hidden = false;
+    els.syncHint.textContent = "Hosted mode (GitHub Pages): click below and pick a Tab/Entire Screen with 'Share audio' enabled.";
+  };
+
   if (state.mode === "screen" && !(state.screenCtx && state.screenVideo?.readyState >= 2)) {
     state.directPollBusy = true;
     try {
@@ -877,8 +885,12 @@ async function pollDirectSystemSync() {
       if (res.ok) {
         const data = await res.json();
         if (data.ok) state.directScreenPixels = data.pixels;
+      } else {
+        markNoServer();
       }
-    } catch {} finally {
+    } catch {
+      markNoServer();
+    } finally {
       state.directPollBusy = false;
     }
   } else if ((state.mode === "audio" || state.mode === "bass_pulse") && !state.audioAnalyser) {
@@ -896,8 +908,12 @@ async function pollDirectSystemSync() {
           const norm = Math.min(1, (peak / Math.max(0.12, state.directAudioPeakMax)) * state.sensitivity);
           state.directAudioTarget = Math.pow(norm, 1.1);
         }
+      } else {
+        markNoServer();
       }
-    } catch {} finally {
+    } catch {
+      markNoServer();
+    } finally {
       state.directPollBusy = false;
     }
   }
@@ -1070,7 +1086,8 @@ function wireEvents() {
   els.connectBtn.addEventListener("click", connectKeyboard);
   els.applyHwBtn.addEventListener("click", applyHardwareMode);
   els.saveCustomHwBtn.addEventListener("click", saveCustomPerKeyToKeyboard);
-  if (els.startSyncBtn) els.startSyncBtn.addEventListener("click", startLiveSync);
+  const startSyncBtn = document.getElementById("startSyncBtn");
+  if (startSyncBtn) startSyncBtn.addEventListener("click", startLiveSync);
 
   els.liveStreamToggle.addEventListener("change", async (e) => {
     if (!e.target.checked && state.hidDevice?.opened) {
