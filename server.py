@@ -7,6 +7,7 @@ import socketserver
 import threading
 import uuid
 from PIL import ImageGrab
+from hid_bridge import NativeHiveController
 
 PORT = 8787
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -81,6 +82,7 @@ class WindowsAudioMeter:
 
 
 AUDIO_METER = WindowsAudioMeter()
+NATIVE_HID = NativeHiveController(AUDIO_METER)
 
 
 class StudioHandler(http.server.SimpleHTTPRequestHandler):
@@ -101,6 +103,10 @@ class StudioHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/api/native/status"):
+            connected = NATIVE_HID.connect()
+            self._send_json({"native": True, "connected": connected, "streaming": NATIVE_HID.streaming})
+            return
         if self.path.startswith("/api/audio"):
             self._send_json({"peak": AUDIO_METER.read_peak()})
             return
@@ -113,6 +119,34 @@ class StudioHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(e)}, status=500)
             return
         super().do_GET()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            body = {}
+
+        if self.path.startswith("/api/native/state"):
+            NATIVE_HID.update_state(body)
+            self._send_json({"ok": True})
+            return
+        if self.path.startswith("/api/native/hw_mode"):
+            ok = NATIVE_HID.apply_hardware_mode(
+                body.get("modeId", 0),
+                body.get("rainbow", True),
+                body.get("primary", [0, 229, 255]),
+                body.get("brightness", 1.0),
+                body.get("speed", 0.5),
+            )
+            self._send_json({"ok": ok})
+            return
+        if self.path.startswith("/api/native/save_custom"):
+            ok = NATIVE_HID.save_custom_per_key()
+            self._send_json({"ok": ok})
+            return
+        self._send_json({"ok": False}, status=404)
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):

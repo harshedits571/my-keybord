@@ -157,6 +157,7 @@ const state = {
   directPollBusy: false,
   apiBase: (location.hostname === "localhost" || location.hostname === "127.0.0.1") ? "" : "http://127.0.0.1:8787",
   hasLocalServer: true,
+  nativeMode: false,
   audioAnalyser: null,
   audioData: null,
   analogActive: false,
@@ -346,7 +347,44 @@ function buildLiveRgbBuffer() {
   return buf;
 }
 
+async function syncNativeState() {
+  if (!state.nativeMode) return;
+  try {
+    await fetch(`${state.apiBase}/api/native/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        streaming: els.liveStreamToggle.checked,
+        mode: state.mode,
+        primary: state.primary,
+        secondary: state.secondary,
+        brightness: state.brightness,
+        speed: state.speed,
+        sensitivity: state.sensitivity,
+        autoDj: state.autoDj,
+        customColors: state.customColors,
+      }),
+    });
+  } catch {}
+}
+
 async function applyHardwareMode() {
+  if (state.nativeMode) {
+    const modeId = Number(els.hwModeSelect.value);
+    await fetch(`${state.apiBase}/api/native/hw_mode`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modeId,
+        rainbow: els.hwRainbowToggle.checked,
+        primary: state.primary,
+        brightness: state.brightness,
+        speed: state.speed,
+      }),
+    });
+    logHid(`Applied hardware mode "${HARDWARE_MODES[modeId]?.name}" (Native Windows).`, "ok");
+    return;
+  }
   if (!state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
   try {
     const modeId = Number(els.hwModeSelect.value);
@@ -372,6 +410,12 @@ async function applyHardwareMode() {
 }
 
 async function saveCustomPerKeyToKeyboard() {
+  if (state.nativeMode) {
+    await syncNativeState();
+    await fetch(`${state.apiBase}/api/native/save_custom`, { method: "POST" });
+    logHid("Saved per-key custom colors to keyboard memory (Native Windows)!", "ok");
+    return;
+  }
   if (!state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
   try {
     els.hwModeSelect.value = "17"; // Custom mode
@@ -447,6 +491,21 @@ async function openPairedDevice(dev) {
 }
 
 async function autoReconnect() {
+  try {
+    const res = await fetch(`${state.apiBase}/api/native/status`);
+    if (res.ok) {
+      const st = await res.json();
+      if (st.native && st.connected) {
+        state.nativeMode = true;
+        els.statusDot.classList.add("connected");
+        els.hidBadge.textContent = "Connected (Native)";
+        els.hidBadge.classList.add("ok");
+        els.connectBtn.textContent = "Connected: HIVE 75 HE (Native)";
+        logHid("Connected to HIVE 75 HE via Native Windows HID (runs in background when minimized!).", "ok");
+        return;
+      }
+    }
+  } catch {}
   if (!("hid" in navigator)) return;
   try {
     const devices = await navigator.hid.getDevices();
@@ -926,7 +985,7 @@ const bgWorker = new Worker(
 );
 bgWorker.onmessage = () => {
   pollDirectSystemSync();
-  if (state.hidDevice?.opened && els.liveStreamToggle.checked) {
+  if (!state.nativeMode && state.hidDevice?.opened && els.liveStreamToggle.checked) {
     if (document.hidden) updateEffectColors(performance.now());
     streamLiveFrame();
   }
@@ -1271,6 +1330,12 @@ function wireEvents() {
       }
     });
   }
+  // Sync studio changes to Native Windows background thread
+  ["modeGrid", "primaryColor", "secondaryColor", "brightnessSlider", "speedSlider", "sensitivitySlider", "liveStreamToggle", "randomizeBtn", "autoDjBtn", "fillAllBtn", "clearAllBtn"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(el.tagName === "INPUT" ? "input" : "click", () => setTimeout(syncNativeState, 20));
+  });
+  els.liveStreamToggle.addEventListener("change", () => setTimeout(syncNativeState, 20));
 }
 
 buildKeyboard();
