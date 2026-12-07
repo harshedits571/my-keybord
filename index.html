@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HIVE 75 HE — RGB Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="statusDot"></span>
+        <div>
+          <h1>HIVE 75 HE <span class="tag">RGB STUDIO</span></h1>
+          <p class="sub" id="deviceSubtitle">VID 0x28E9 · PID 0x3201 · HID 0xFF87:0x0020 (Report ID 0x06)</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="nav-tabs">
+          <button class="tab-btn active" data-tab="rgb">RGB Studio</button>
+          <button class="tab-btn" data-tab="gamepad">Gamepad Sim (Beta)</button>
+        </div>
+        <button id="connectBtn" class="btn btn-primary">Connect Keyboard (WebHID)</button>
+      </div>
+    </header>
+
+    <main class="workspace" id="tabRgb">
+      <aside class="panel controls-panel">
+        <section class="control-group">
+          <h2>Studio Effect Mode</h2>
+          <div class="mode-grid" id="modeGrid">
+            <button class="mode-btn active" data-mode="wave">Rainbow Wave</button>
+            <button class="mode-btn" data-mode="static">Static Solid</button>
+            <button class="mode-btn" data-mode="breathing">Breathing</button>
+            <button class="mode-btn" data-mode="spectrum">Spectrum Cycle</button>
+            <button class="mode-btn" data-mode="ripple">Key Ripple</button>
+            <button class="mode-btn" data-mode="fire">Fire / Ember</button>
+            <button class="mode-btn" data-mode="matrix">Matrix Rain</button>
+            <button class="mode-btn" data-mode="twinkle">Starlight</button>
+            <button class="mode-btn" data-mode="aurora">Aurora Plasma</button>
+            <button class="mode-btn" data-mode="scanner">Scanner Sweep</button>
+            <button class="mode-btn" data-mode="flash">Typing Flash</button>
+            <button class="mode-btn" data-mode="chaos">Random Chaos</button>
+            <button class="mode-btn" data-mode="disco">Disco Neon</button>
+            <button class="mode-btn" data-mode="cyberpunk">Cyberpunk</button>
+            <button class="mode-btn" data-mode="lava">Lava Blobs</button>
+            <button class="mode-btn" data-mode="sunset">Sunset Glide</button>
+            <button class="mode-btn" data-mode="ocean">Ocean Tide</button>
+            <button class="mode-btn" data-mode="neon_dual">Neon Dual</button>
+            <button class="mode-btn" data-mode="meteor">Meteor Shower</button>
+            <button class="mode-btn" data-mode="helix">DNA Helix</button>
+            <button class="mode-btn" data-mode="vortex">RGB Vortex</button>
+            <button class="mode-btn" data-mode="reactive_rainbow">Random Key</button>
+            <button class="mode-btn" data-mode="custom">Per-Key Paint</button>
+            <button class="mode-btn" data-mode="screen">Screen Sync</button>
+            <button class="mode-btn" data-mode="audio">Audio Bars</button>
+            <button class="mode-btn" data-mode="bass_pulse">Bass Pulse</button>
+          </div>
+          <div class="btn-row" style="margin-top:10px;">
+            <button id="randomizeBtn" class="btn btn-accent btn-sm">Randomize FX</button>
+            <button id="autoDjBtn" class="btn btn-sm">Auto-DJ: OFF</button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>Parameters</h2>
+          <label class="field">
+            <span>Primary Color</span>
+            <div class="color-row">
+              <input type="color" id="primaryColor" value="#00e5ff" />
+              <code id="primaryHex">#00E5FF</code>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Secondary Color</span>
+            <div class="color-row">
+              <input type="color" id="secondaryColor" value="#ff5722" />
+              <code id="secondaryHex">#FF5722</code>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Brightness <strong id="brightnessVal">100%</strong></span>
+            <input type="range" id="brightnessSlider" min="0" max="100" value="100" />
+          </label>
+
+          <label class="field">
+            <span>Speed <strong id="speedVal">50%</strong></span>
+            <input type="range" id="speedSlider" min="5" max="100" value="50" />
+          </label>
+
+          <label class="field">
+            <span>Audio Wave Size <strong id="sensitivityVal">100%</strong></span>
+            <input type="range" id="sensitivitySlider" min="25" max="200" value="100" />
+          </label>
+        </section>
+
+        <section class="control-group" id="paintTools" hidden>
+          <h2>Per-Key Paint Tools</h2>
+          <div class="btn-row">
+            <button id="fillAllBtn" class="btn btn-sm">Fill All</button>
+            <button id="clearAllBtn" class="btn btn-sm">Clear All</button>
+          </div>
+          <p class="hint">Click or drag across any key on the keyboard to paint it with the Primary Color.</p>
+        </section>
+
+        <section class="control-group" id="syncTools" hidden>
+          <h2>Live Sync Source</h2>
+          <p class="hint" id="syncHint">Automatic Windows System Audio &amp; Screen Sync active (via server.py — no popup needed).</p>
+        </section>
+
+        <section class="control-group">
+          <h2>Profiles</h2>
+          <div class="btn-row">
+            <button id="saveProfileBtn" class="btn btn-sm">Save Preset</button>
+            <button id="loadProfileBtn" class="btn btn-sm">Load Preset</button>
+          </div>
+        </section>
+      </aside>
+
+      <section class="stage">
+        <div class="keyboard-frame">
+          <div class="keyboard-chassis" id="keyboardGrid" aria-label="Kreo Hive 75 HE Keyboard Layout"></div>
+        </div>
+
+        <div class="panel hid-panel">
+          <div class="hid-header">
+            <div>
+              <h2>Hardware HID Bridge <span class="badge" id="hidBadge">Disconnected</span></h2>
+              <p class="hint">Kreo Hive 75 HE native protocol · Built-in modes + real-time per-key streaming</p>
+            </div>
+            <div class="hid-controls">
+              <label class="toggle">
+                <input type="checkbox" id="liveStreamToggle" />
+                <span>Stream Live Effects</span>
+              </label>
+              <label class="field-inline">
+                <span>Built-in Mode</span>
+                <select id="hwModeSelect"></select>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="hwRainbowToggle" checked />
+                <span>Rainbow</span>
+              </label>
+              <button id="applyHwBtn" class="btn btn-primary btn-sm">Apply Built-in Mode</button>
+              <button id="saveCustomHwBtn" class="btn btn-sm">Save Per-Key to KB</button>
+            </div>
+          </div>
+
+          <div class="hid-log" id="hidLog">
+            <div class="log-line muted">Open http://localhost:8787 in Chrome/Edge and click "Connect Keyboard (WebHID)". Note: close the official Kreo tab if both try to talk to the keyboard simultaneously.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Gamepad Simulation (Beta) Tab -->
+    <main class="workspace gamepad-workspace" id="tabGamepad" hidden>
+      <aside class="panel controls-panel">
+        <section class="control-group">
+          <h2>Hall Effect Analog Bridge</h2>
+          <p class="hint">Tests real-time magnetic switch travel (cmd <code>0x36</code>) on your HIVE 75 HE and maps <code>WASD</code> + triggers to a virtual analog controller.</p>
+          <div class="btn-row" style="margin-top:12px;">
+            <button id="toggleAnalogBtn" class="btn btn-primary btn-sm">Start Analog Test (0x36)</button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>Stick &amp; Trigger Mapping</h2>
+          <div class="mapping-list">
+            <div class="map-row"><span>Left Stick Y+</span><code>W</code></div>
+            <div class="map-row"><span>Left Stick Y-</span><code>S</code></div>
+            <div class="map-row"><span>Left Stick X-</span><code>A</code></div>
+            <div class="map-row"><span>Left Stick X+</span><code>D</code></div>
+            <div class="map-row"><span>Left Trigger (LT)</span><code>Q / LShift</code></div>
+            <div class="map-row"><span>Right Trigger (RT)</span><code>E / Space</code></div>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>Tuning</h2>
+          <label class="field">
+            <span>Deadzone <strong id="deadzoneVal">10%</strong></span>
+            <input type="range" id="deadzoneSlider" min="0" max="40" value="10" />
+          </label>
+          <label class="field">
+            <span>Max Travel (Full Tilt) <strong id="maxTravelVal">3.6 mm</strong></span>
+            <input type="range" id="maxTravelSlider" min="10" max="40" value="36" />
+          </label>
+        </section>
+      </aside>
+
+      <section class="stage">
+        <div class="panel gamepad-stage">
+          <div class="gamepad-visuals">
+            <div class="stick-box">
+              <h3>Left Analog Stick (WASD)</h3>
+              <div class="stick-pad" id="stickPad">
+                <div class="stick-crosshair"></div>
+                <div class="stick-dot" id="stickDot"></div>
+              </div>
+              <p class="mono-readout" id="stickReadout">X: 0.00 · Y: 0.00</p>
+            </div>
+
+            <div class="triggers-box">
+              <h3>Analog Triggers &amp; Travel</h3>
+              <div class="trigger-meter">
+                <span>LT (Q / LShift)</span>
+                <div class="bar-track"><div class="bar-fill" id="ltBar"></div></div>
+                <code id="ltVal">0%</code>
+              </div>
+              <div class="trigger-meter">
+                <span>RT (E / Space)</span>
+                <div class="bar-track"><div class="bar-fill" id="rtBar"></div></div>
+                <code id="rtVal">0%</code>
+              </div>
+              <div class="wasd-meters">
+                <div class="key-meter"><span>W</span><div class="bar-track"><div class="bar-fill" id="wBar"></div></div></div>
+                <div class="key-meter"><span>A</span><div class="bar-track"><div class="bar-fill" id="aBar"></div></div></div>
+                <div class="key-meter"><span>S</span><div class="bar-track"><div class="bar-fill" id="sBar"></div></div></div>
+                <div class="key-meter"><span>D</span><div class="bar-track"><div class="bar-fill" id="dBar"></div></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hid-log" id="analogLog">
+            <div class="log-line muted">Connect your keyboard and click "Start Analog Test (0x36)" to test live Hall Effect travel depth. (Note: For actual PC games like Forza/GTA, we'll also hook this to ViGEmBus Xbox 360 driver once verified.)</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
