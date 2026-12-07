@@ -75,7 +75,11 @@ kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
 kernel32.WriteFile.restype = wintypes.BOOL
 kernel32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+kernel32.ReadFile.restype = wintypes.BOOL
+kernel32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+hid.HidD_SetNumInputBuffers.restype = wintypes.BOOL
+hid.HidD_SetNumInputBuffers.argtypes = [wintypes.HANDLE, wintypes.ULONG]
 
 
 def find_hive75_path():
@@ -163,8 +167,18 @@ class NativeHiveController:
             h = kernel32.CreateFileW(path, 0xC0000000, 3, None, 3, 0, None)
             if h in (None, -1, 0xFFFFFFFFFFFFFFFF):
                 return False
+            hid.HidD_SetNumInputBuffers(h, 64)
             self.handle = h
+            self._read_thread = threading.Thread(target=self._drain_input, daemon=True)
+            self._read_thread.start()
             return True
+
+    def _drain_input(self):
+        buf = (ctypes.c_ubyte * 64)()
+        read_bytes = wintypes.DWORD()
+        while self.handle and not self._stop_event.is_set():
+            if not kernel32.ReadFile(self.handle, buf, 64, ctypes.byref(read_bytes), None):
+                time.sleep(0.02)
 
     def disconnect(self):
         with self.lock:
@@ -189,7 +203,7 @@ class NativeHiveController:
                 chunk = data_bytes[offset : offset + CHUNK_PAYLOAD]
                 if not self._write_packet(build_packet(cmd, chunk, offset)):
                     return False
-                time.sleep(0.002)
+                time.sleep(0.004)
             return True
 
     def apply_hardware_mode(self, mode_id, rainbow, primary, brightness, speed):
@@ -257,7 +271,7 @@ class NativeHiveController:
             self.primary = list(hsl_to_rgb(random.random(), 1.0, 0.5))
             self.secondary = list(hsl_to_rgb(random.random(), 1.0, 0.5))
 
-        buf = bytearray(384)
+        buf = bytearray(270)  # 90 keys (0..89) * 3 bytes = 5 clean HID packets
         for key_id, led, kx, ky in KEYS:
             r, g, b = 0, 0, 0
             m = self.mode
@@ -400,4 +414,4 @@ class NativeHiveController:
             if self.streaming:
                 buf = self._render_frame(now, dt)
                 self.write_block(CMD_TB_LIGHT_SETTING, buf)
-            time.sleep(0.045)
+            time.sleep(0.05)
