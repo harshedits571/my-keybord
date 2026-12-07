@@ -155,6 +155,7 @@ const state = {
   directAudioHistory: new Array(16).fill(0),
   directAudioShiftAcc: 0,
   directPollBusy: false,
+  apiBase: (location.hostname === "localhost" || location.hostname === "127.0.0.1") ? "" : "http://127.0.0.1:8787",
   hasLocalServer: true,
   audioAnalyser: null,
   audioData: null,
@@ -881,7 +882,7 @@ async function pollDirectSystemSync() {
   if (state.mode === "screen" && !(state.screenCtx && state.screenVideo?.readyState >= 2)) {
     state.directPollBusy = true;
     try {
-      const res = await fetch("/api/screen");
+      const res = await fetch(`${state.apiBase}/api/screen`);
       if (res.ok) {
         const data = await res.json();
         if (data.ok) state.directScreenPixels = data.pixels;
@@ -896,7 +897,7 @@ async function pollDirectSystemSync() {
   } else if ((state.mode === "audio" || state.mode === "bass_pulse") && !state.audioAnalyser) {
     state.directPollBusy = true;
     try {
-      const res = await fetch("/api/audio");
+      const res = await fetch(`${state.apiBase}/api/audio`);
       if (res.ok) {
         const data = await res.json();
         const peak = data.peak || 0;
@@ -1087,7 +1088,13 @@ function wireEvents() {
   els.applyHwBtn.addEventListener("click", applyHardwareMode);
   els.saveCustomHwBtn.addEventListener("click", saveCustomPerKeyToKeyboard);
   const startSyncBtn = document.getElementById("startSyncBtn");
-  if (startSyncBtn) startSyncBtn.addEventListener("click", startLiveSync);
+  if (startSyncBtn) {
+    startSyncBtn.addEventListener("click", startLiveSync);
+    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+      startSyncBtn.hidden = false;
+      els.syncHint.textContent = "On GitHub Pages: click below and pick a Tab or Entire Screen with 'Share audio' enabled (or run start.bat locally for zero-popup sync).";
+    }
+  }
 
   els.liveStreamToggle.addEventListener("change", async (e) => {
     if (!e.target.checked && state.hidDevice?.opened) {
