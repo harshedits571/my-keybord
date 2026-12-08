@@ -1,16 +1,50 @@
-# HIVE 75 HE — RGB Studio & Gamepad Sim
+# Hive 75 HE — RGB Studio
 
-Custom WebHID RGB controller, real-time effect studio, Windows system audio/screen sync server, and Hall Effect analog travel tester for the **Kreo Hive 75 HE** (`VID 0x28E9`, `PID 0x3201`).
+A lightweight, open-source Windows RGB lighting studio built specifically for the **Kreo Hive 75 HE** (`VID 0x28E9 · PID 0x3201`). Runs silently in your Windows System Tray at startup with native Windows HID support — no browser WebHID prompts required.
+
+---
 
 ## Features
-- **Native WebHID Protocol (`Report ID 0x06`):** Reads/writes onboard lighting modes, brightness, speed, and per-key RGB LEDs (`0xFF87:0x0020`).
-- **20+ Live Studio Effects:** Rainbow Wave, Static Solid, Breathing, Spectrum Cycle, Key Ripple, Fire / Ember, Matrix Rain, Starlight, Aurora Plasma, Scanner Sweep, Typing Flash, Random Chaos, Disco Neon, Cyberpunk, Lava Blobs, Sunset Glide, Ocean Tide, Neon Dual, Meteor Shower, DNA Helix, RGB Vortex, Random Key, Per-Key Paint, **Randomize FX**, and **Auto-DJ**.
-- **Popup-Free Windows Audio & Screen Sync:** `server.py` reads Windows default speaker output via Core Audio (`IAudioMeterInformation`) and screen colors via `PIL.ImageGrab` with zero browser screen-share popups.
-- **Background Tab Streaming & Auto-Reconnect:** Uses a Web Worker ticker so effects keep running when switching tabs, and `navigator.hid.getDevices()` to auto-reconnect on refresh.
-- **Gamepad Sim (Beta):** Tests live Hall Effect analog key travel (`0x36` / `Report ID 0x07`) for `WASD` + triggers.
 
-## Quick Start (Windows)
-1. Double-click `start.bat` (starts `server.py` on `http://localhost:8787` and opens your browser).
-2. Use **Google Chrome** or **Microsoft Edge**.
-3. Click **Connect Keyboard (WebHID)** once to pair your **HIVE 75 HE** (future refreshes auto-connect).
-4. Enable **Stream Live Effects** to stream Studio effects directly to your keyboard.
+- **29+ Real-Time Studio Effects**: Wave, Static, Breathing, Spectrum, Key Ripple, Shockwave, Rain & Thunder, Fire, Matrix, Starlight, Aurora, Scanner, Key Flash, Chaos, Disco, Cyberpunk, Lava, Sunset, Ocean, Neon Dual, Meteor, DNA Helix, Vortex, Random Key, and Per-Key Paint.
+- **14-Mode Live Audio Visualizer**: Center Waves, Left/Right/Dual-Side VU Meters, Vertical & Top-Down Equalizers, Diagonal & 4-Edge Clap VU Meters — powered by Windows Core Audio (`IAudioMeterInformation`).
+- **Screen Sync & Edge Ambilight**: Mirrors your monitor's colors across the keyboard in real time.
+- **Smart Keyboard Features**:
+  - **Auto Idle-Off Timer** (15s to 10m smooth fade-out)
+  - **Volume Knob RGB Bar** (live Windows master volume overlay)
+  - **6-Row PC Telemetry HUD** (CPU, RAM, Disk, Network, GPU, Volume)
+  - **CapsLock & Ctrl/Alt Shortcut Glow**
+  - **Copy / Paste / Screenshot Tactile Wave**
+- **Built-in LED Mini-Games**: Play **Reaction**, **Simon**, and **Snake** directly on your physical keys.
+- **GitHub Auto-Update Notifier**: Automatically checks `harshedits571/my-keybord` for new releases.
+
+---
+
+## Installation (Windows)
+
+1. Go to the **[Releases](https://github.com/harshedits571/my-keybord/releases)** page.
+2. Download **`Hive75Studio_Setup.exe`**.
+3. Run the setup wizard (`Next -> Install`).
+   - Optionally creates a Desktop shortcut and registers **Hive 75 HE Studio** to start minimized in the System Tray when Windows boots.
+   - Can be uninstalled anytime from **Windows Settings → Apps** or **Control Panel → Programs and Features**.
+
+---
+
+## Running from Source (Developers)
+
+Requires **Python 3.10+** on Windows:
+
+```powershell
+git clone https://github.com/harshedits571/my-keybord.git
+cd my-keybord
+pip install psutil pillow pywebview pystray
+python desktop_app.py
+```
+
+Or launch in your browser via `start.bat` (`http://127.0.0.1:8787`).
+
+---
+
+## License
+
+Open-source for personal and community use.

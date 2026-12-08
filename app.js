@@ -1,4 +1,7 @@
 // Kreo Hive 75 HE (VID 0x28E9, PID 0x3201) — Real WebHID Protocol + 75% RGB Studio
+const APP_VERSION = "1.0.0";
+const GITHUB_REPO = "harshedits571/my-keybord";
+
 const DEFAULT_REPORT_ID = 0x06;
 const DEFAULT_REPORT_LEN = 63; // 64-byte Windows HID output report minus 1-byte reportId (0x06)
 
@@ -120,6 +123,8 @@ const state = {
   mode: "wave",
   primary: [0, 229, 255],
   secondary: [255, 87, 34],
+  effectRainbow: false,
+  modeConfigs: {}, // mode -> { primary: "#...", secondary: "#...", rainbow: bool }
   brightness: 1.0,
   speed: 0.5,
   sensitivity: 1.0,
@@ -136,6 +141,9 @@ const state = {
   audioPeak: 60,
   painting: false,
   hidDevice: null,
+  nativeHid: false,
+  coolerConnected: false,
+  coolerBusy: false,
   reportId: DEFAULT_REPORT_ID,
   reportLen: DEFAULT_REPORT_LEN,
   lightData: new Uint8Array(64),
@@ -154,19 +162,71 @@ const state = {
   directAudioTarget: 0,
   directAudioHistory: new Array(16).fill(0),
   directAudioShiftAcc: 0,
+  lastAudioActiveMs: performance.now(),
+  audioStyle: "center_rainbow",
   directPollBusy: false,
-  apiBase: (location.hostname === "localhost" || location.hostname === "127.0.0.1") ? "" : "http://127.0.0.1:8787",
-  hasLocalServer: true,
-  nativeMode: false,
+  idleTimeoutSec: 0,
+  idleSec: 0,
+  idleFactor: 1.0,
+  volumeOverlayEnabled: true,
+  currentVolume: null,
+  currentMuted: false,
+  volOverlayStart: 0,
+  volOverlayUntil: 0,
+  hwHudEnabled: false,
+  smartModEnabled: true,
+  tactileWaveEnabled: true,
+  thunderState: { nextMs: 0, startMs: 0, strikeX: 0.5 },
+  rainDrops: [],
+  sysCpu: 0,
+  sysRam: 0,
+  sysDisk: 0,
+  sysNet: 0,
+  sysGpu: 0,
+  capsLock: false,
+  ctrlHeld: false,
+  altHeld: false,
+  lastActionId: 0,
+  waveEvent: null, // { type, startMs }
+  gameType: null, // "reaction" | "simon"
+  gameTargetKey: null,
+  gameTargetShownMs: 0,
+  gameBestMs: null,
+  gameFlash: null, // { r, g, b, untilMs }
+  simonSeq: [],
+  simonStep: 0,
+  simonShowing: false,
+  simonLitKey: null,
+  snakeBody: [], // array of { r, c }
+  snakeDir: { dr: 0, dc: 1 },
+  snakeNextDir: { dr: 0, dc: 1 },
+  snakeFood: null, // { r, c }
+  snakeScore: 0,
+  snakeBest: 0,
+  snakeTimer: null,
+  sysPollBusy: false,
+  lastSysPoll: 0,
   audioAnalyser: null,
   audioData: null,
   analogActive: false,
   analogDeadzone: 0.1,
   analogMaxMm: 3.6,
+  analogCurve: 1.0,
   keyStepMarker: 0.01,
   keyMaxMarker: 400,
   analogTravel: { KeyW: 0, KeyA: 0, KeyS: 0, KeyD: 0, KeyQ: 0, KeyE: 0, ShiftLeft: 0, Space: 0 },
   digitalHeld: {},
+  gamepadEnabled: false,
+  gamepadHotkey: "F9",
+  listeningTarget: null, // "hotkey" or gamepad button name
+  gamepadBindings: {
+    LT: "KeyQ", LB: "Tab", RT: "KeyE", RB: "KeyR",
+    Back: "Backspace", Start: "Enter",
+    LS_UP: "KeyW", LS_DOWN: "KeyS", LS_LEFT: "KeyA", LS_RIGHT: "KeyD", L3: "ShiftLeft",
+    DPAD_UP: "ArrowUp", DPAD_DOWN: "ArrowDown", DPAD_LEFT: "ArrowLeft", DPAD_RIGHT: "ArrowRight",
+    RS_UP: "KeyI", RS_DOWN: "KeyK", RS_LEFT: "KeyJ", RS_RIGHT: "KeyL", R3: "KeyM",
+    Y: "Digit1", X: "KeyF", B: "KeyC", A: "Space",
+  },
 };
 
 const els = {
@@ -180,8 +240,15 @@ const els = {
   hwRainbowToggle: document.getElementById("hwRainbowToggle"),
   applyHwBtn: document.getElementById("applyHwBtn"),
   saveCustomHwBtn: document.getElementById("saveCustomHwBtn"),
+  coolerBadge: document.getElementById("coolerBadge"),
+  coolerModeSelect: document.getElementById("coolerModeSelect"),
+  coolerFanColor: document.getElementById("coolerFanColor"),
+  coolerRingColor: document.getElementById("coolerRingColor"),
+  coolerFanHex: document.getElementById("coolerFanHex"),
+  coolerRingHex: document.getElementById("coolerRingHex"),
   primaryColor: document.getElementById("primaryColor"),
   secondaryColor: document.getElementById("secondaryColor"),
+  effectRainbowToggle: document.getElementById("effectRainbowToggle"),
   primaryHex: document.getElementById("primaryHex"),
   secondaryHex: document.getElementById("secondaryHex"),
   brightnessSlider: document.getElementById("brightnessSlider"),
@@ -191,6 +258,15 @@ const els = {
   speedVal: document.getElementById("speedVal"),
   sensitivityVal: document.getElementById("sensitivityVal"),
   paintTools: document.getElementById("paintTools"),
+  idleTimeoutSelect: document.getElementById("idleTimeoutSelect"),
+  volumeOverlayToggle: document.getElementById("volumeOverlayToggle"),
+  hwHudToggle: document.getElementById("hwHudToggle"),
+  smartModToggle: document.getElementById("smartModToggle"),
+  tactileWaveToggle: document.getElementById("tactileWaveToggle"),
+  gameTools: document.getElementById("gameTools"),
+  gameStatusText: document.getElementById("gameStatusText"),
+  audioTools: document.getElementById("audioTools"),
+  audioStyleSelect: document.getElementById("audioStyleSelect"),
   syncTools: document.getElementById("syncTools"),
   startSyncBtn: document.getElementById("startSyncBtn"),
   syncHint: document.getElementById("syncHint"),
@@ -261,6 +337,17 @@ function buildPacket(cmd, payload = [], offset = 0) {
 
 function sendPacketAndWait(pkt, timeoutMs = 1500) {
   state.hidQueue = state.hidQueue.then(async () => {
+    if (state.nativeHid) {
+      const res = await fetch("/api/hid/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportId: state.reportId, data: Array.from(pkt), expectReply: true }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Native HID write failed");
+      return new Uint8Array(json.data || []);
+    }
+
     const dev = state.hidDevice;
     if (!dev?.opened) throw new Error("Keyboard not connected");
 
@@ -347,46 +434,13 @@ function buildLiveRgbBuffer() {
   return buf;
 }
 
-async function syncNativeState() {
-  if (!state.nativeMode) return;
-  try {
-    await fetch(`${state.apiBase}/api/native/state`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        streaming: els.liveStreamToggle.checked,
-        mode: state.mode,
-        primary: state.primary,
-        secondary: state.secondary,
-        brightness: state.brightness,
-        speed: state.speed,
-        sensitivity: state.sensitivity,
-        autoDj: state.autoDj,
-        customColors: state.customColors,
-      }),
-    });
-  } catch {}
-}
-
 async function applyHardwareMode() {
-  if (state.nativeMode) {
-    const modeId = Number(els.hwModeSelect.value);
-    await fetch(`${state.apiBase}/api/native/hw_mode`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        modeId,
-        rainbow: els.hwRainbowToggle.checked,
-        primary: state.primary,
-        brightness: state.brightness,
-        speed: state.speed,
-      }),
-    });
-    logHid(`Applied hardware mode "${HARDWARE_MODES[modeId]?.name}" (Native Windows).`, "ok");
-    return;
-  }
-  if (!state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
+  if (!state.nativeHid && !state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
   try {
+    if (els.liveStreamToggle.checked) {
+      els.liveStreamToggle.checked = false;
+      await sendPacketAndWait(buildPacket(CMD.CLOSE_TB_LIGHT, [])).catch(() => { });
+    }
     const modeId = Number(els.hwModeSelect.value);
     const bright = Math.round(state.brightness * 4); // 0..4
     const speedRaw = Math.round(state.speed * 4); // 0..4
@@ -410,13 +464,7 @@ async function applyHardwareMode() {
 }
 
 async function saveCustomPerKeyToKeyboard() {
-  if (state.nativeMode) {
-    await syncNativeState();
-    await fetch(`${state.apiBase}/api/native/save_custom`, { method: "POST" });
-    logHid("Saved per-key custom colors to keyboard memory (Native Windows)!", "ok");
-    return;
-  }
-  if (!state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
+  if (!state.nativeHid && !state.hidDevice?.opened) return logHid("Connect the keyboard first.", "warn");
   try {
     els.hwModeSelect.value = "17"; // Custom mode
     const ld = new Uint8Array(state.lightData);
@@ -434,7 +482,7 @@ async function saveCustomPerKeyToKeyboard() {
 }
 
 async function streamLiveFrame() {
-  if (!state.hidDevice?.opened || state.streamingBusy) return;
+  if ((!state.nativeHid && !state.hidDevice?.opened) || state.streamingBusy) return;
   state.streamingBusy = true;
   try {
     const rgbBuf = buildLiveRgbBuffer();
@@ -447,25 +495,149 @@ async function streamLiveFrame() {
   }
 }
 
-async function openPairedDevice(dev) {
-  if (!dev) return;
-  if (!dev.opened) await dev.open();
-  state.hidDevice = dev;
-
-  const outCol = dev.collections.find((c) => c.outputReports && c.outputReports.length > 0);
-  if (outCol) {
-    const rep = outCol.outputReports[0];
-    const byteLen = rep.items.reduce((acc, it) => acc + Math.ceil((it.reportSize * it.reportCount) / 8), 0);
-    state.reportId = rep.reportId ?? DEFAULT_REPORT_ID;
-    if (byteLen >= 32 && byteLen <= 64) state.reportLen = byteLen;
+function buildCoolerPreviewRing() {
+  const g = document.getElementById("coolerRingLeds");
+  if (!g || g.childElementCount === 15) return;
+  const ns = "http://www.w3.org/2000/svg";
+  g.innerHTML = "";
+  for (let i = 0; i < 15; i++) {
+    const theta = (i / 15) * Math.PI * 2 - Math.PI / 2;
+    const cx = 70 + 46 * Math.cos(theta);
+    const cy = 70 + 46 * Math.sin(theta);
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", cx.toFixed(1));
+    dot.setAttribute("cy", cy.toFixed(1));
+    dot.setAttribute("r", "4.3");
+    dot.setAttribute("fill", "#00e5ff");
+    g.appendChild(dot);
   }
+}
 
-  els.statusDot.classList.add("connected");
-  els.hidBadge.textContent = "Connected";
-  els.hidBadge.classList.add("ok");
-  els.connectBtn.textContent = "Connected: HIVE 75 HE";
-  logHid(`Connected to ${dev.productName || "HIVE 75 HE"} (reportId=0x${state.reportId.toString(16).padStart(2, "0")}, len=${state.reportLen}).`, "ok");
+function getNearestKeyRgb(tx, ty) {
+  let best = state.keys[0];
+  let bestD = Infinity;
+  for (const k of state.keys) {
+    const dx = k.x - tx;
+    const dy = k.y - ty;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  }
+  return best ? best.rgb : [0, 229, 255];
+}
 
+function computeCoolerColors(nowMs = performance.now()) {
+  const mode = els.coolerModeSelect?.value || "sync";
+  if (mode === "sync" && state.keys.length) {
+    const ring = [];
+    for (let i = 0; i < 15; i++) {
+      const theta = (i / 15) * Math.PI * 2 - Math.PI / 2;
+      const tx = 0.5 + 0.42 * Math.cos(theta);
+      const ty = 0.5 + 0.42 * Math.sin(theta);
+      ring.push(getNearestKeyRgb(tx, ty));
+    }
+    const fan = getNearestKeyRgb(0.5, 0.5);
+    const logo = getNearestKeyRgb(0.05, 0.05);
+    return { logo, fan, ring };
+  }
+  const f = hexToRgb(els.coolerFanColor?.value || "#00e5ff");
+  const r = hexToRgb(els.coolerRingColor?.value || "#ff5722");
+  const fanRgb = [f.r, f.g, f.b];
+  const ringRgb = [r.r, r.g, r.b];
+  if (mode === "off") return { logo: [0, 0, 0], fan: [0, 0, 0], ring: Array(15).fill([0, 0, 0]) };
+  if (mode === "rainbow") {
+    const t = (nowMs * 0.00025 * (0.4 + state.speed)) % 1;
+    const ring = Array.from({ length: 15 }, (_, i) => hslToRgb((t + i / 15) % 1, 1, 0.5));
+    const c = hslToRgb(t, 1, 0.5);
+    return { logo: c, fan: c, ring };
+  }
+  if (mode === "cycle") {
+    const c = hslToRgb((nowMs * 0.0002 * (0.4 + state.speed)) % 1, 1, 0.5);
+    return { logo: c, fan: c, ring: Array(15).fill(c) };
+  }
+  if (mode === "breathing") {
+    const b = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(nowMs * 0.003 * (0.4 + state.speed)));
+    const sf = fanRgb.map((v) => Math.round(v * b));
+    const sr = ringRgb.map((v) => Math.round(v * b));
+    return { logo: sf, fan: sf, ring: Array(15).fill(sr) };
+  }
+  return { logo: fanRgb, fan: fanRgb, ring: Array(15).fill(ringRgb) };
+}
+
+function updateCoolerPreview(nowMs) {
+  const g = document.getElementById("coolerRingLeds");
+  if (!g || g.childElementCount !== 15) return;
+  const { logo, fan, ring } = computeCoolerColors(nowMs);
+  const logoEl = document.getElementById("coolerLogoGlow");
+  const fanEl = document.getElementById("coolerFanGlow");
+  if (logoEl) logoEl.setAttribute("fill", `rgb(${logo[0]}, ${logo[1]}, ${logo[2]})`);
+  if (fanEl) fanEl.setAttribute("fill", `rgba(${fan[0]}, ${fan[1]}, ${fan[2]}, 0.42)`);
+  for (let i = 0; i < 15; i++) {
+    const c = ring[i];
+    g.children[i].setAttribute("fill", `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
+  }
+}
+
+async function initCooler() {
+  buildCoolerPreviewRing();
+  try {
+    const res = await fetch("/api/cooler/status");
+    if (!res.ok) return;
+    const json = await res.json();
+    state.coolerConnected = Boolean(json.connected);
+    if (els.coolerBadge) {
+      els.coolerBadge.textContent = state.coolerConnected ? "Wraith Prism" : "Not found";
+      els.coolerBadge.classList.toggle("ok", state.coolerConnected);
+    }
+    if (state.coolerConnected) {
+      logHid("Detected AMD Wraith Prism USB cooler (2516:0051).", "ok");
+      if (els.coolerModeSelect && els.coolerModeSelect.value !== "sync") {
+        applyCoolerHardwareMode();
+      }
+    }
+  } catch { }
+}
+
+async function applyCoolerHardwareMode() {
+  if (!state.coolerConnected || !els.coolerModeSelect) return;
+  const mode = els.coolerModeSelect.value;
+  if (mode === "sync") return;
+  const fan = hexToRgb(els.coolerFanColor?.value || "#00e5ff");
+  const ring = hexToRgb(els.coolerRingColor?.value || "#ff5722");
+  try {
+    await fetch("/api/cooler/mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode,
+        fan: [fan.r, fan.g, fan.b],
+        ring: [ring.r, ring.g, ring.b],
+        brightness: Math.round(state.brightness * 255),
+        speed: Math.round(state.speed * 4),
+      }),
+    });
+  } catch { }
+}
+
+async function streamCoolerFrame() {
+  if (!state.coolerConnected || state.coolerBusy || els.coolerModeSelect?.value !== "sync") return;
+  if (!state.keys.length) return;
+  state.coolerBusy = true;
+  try {
+    const { logo, fan, ring } = computeCoolerColors(performance.now());
+    await fetch("/api/cooler/frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ logo, fan, ring }),
+    });
+  } catch { } finally {
+    state.coolerBusy = false;
+  }
+}
+
+async function syncInitialKeyboardState() {
   try {
     const ld = await readBlock(CMD.GET_DATA, 64);
     state.lightData = ld;
@@ -490,22 +662,52 @@ async function openPairedDevice(dev) {
   }
 }
 
-async function autoReconnect() {
+async function tryNativeConnect() {
   try {
-    const res = await fetch(`${state.apiBase}/api/native/status`);
-    if (res.ok) {
-      const st = await res.json();
-      if (st.native && st.connected) {
-        state.nativeMode = true;
-        els.statusDot.classList.add("connected");
-        els.hidBadge.textContent = "Connected (Native)";
-        els.hidBadge.classList.add("ok");
-        els.connectBtn.textContent = "Connected: HIVE 75 HE (Native)";
-        logHid("Connected to HIVE 75 HE via Native Windows HID (runs in background when minimized!).", "ok");
-        return;
-      }
-    }
-  } catch {}
+    const res = await fetch("/api/hid/connect");
+    if (!res.ok) return false;
+    const json = await res.json();
+    if (!json.ok) return false;
+
+    state.nativeHid = true;
+    state.reportId = DEFAULT_REPORT_ID;
+    state.reportLen = DEFAULT_REPORT_LEN;
+    els.statusDot.classList.add("connected");
+    els.hidBadge.textContent = "Connected (Native)";
+    els.hidBadge.classList.add("ok");
+    els.connectBtn.textContent = "Connected: HIVE 75 HE";
+    logHid("Connected natively via Windows HID (HIVE 75 HE).", "ok");
+    await syncInitialKeyboardState();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openPairedDevice(dev) {
+  if (!dev) return;
+  if (!dev.opened) await dev.open();
+  state.hidDevice = dev;
+  state.nativeHid = false;
+
+  const outCol = dev.collections.find((c) => c.outputReports && c.outputReports.length > 0);
+  if (outCol) {
+    const rep = outCol.outputReports[0];
+    const byteLen = rep.items.reduce((acc, it) => acc + Math.ceil((it.reportSize * it.reportCount) / 8), 0);
+    state.reportId = rep.reportId ?? DEFAULT_REPORT_ID;
+    if (byteLen >= 32 && byteLen <= 64) state.reportLen = byteLen;
+  }
+
+  els.statusDot.classList.add("connected");
+  els.hidBadge.textContent = "Connected";
+  els.hidBadge.classList.add("ok");
+  els.connectBtn.textContent = "Connected: HIVE 75 HE";
+  logHid(`Connected to ${dev.productName || "HIVE 75 HE"} (reportId=0x${state.reportId.toString(16).padStart(2, "0")}, len=${state.reportLen}).`, "ok");
+  await syncInitialKeyboardState();
+}
+
+async function autoReconnect() {
+  if (await tryNativeConnect()) return;
   if (!("hid" in navigator)) return;
   try {
     const devices = await navigator.hid.getDevices();
@@ -523,6 +725,7 @@ async function autoReconnect() {
 }
 
 async function connectKeyboard() {
+  if (await tryNativeConnect()) return;
   if (!("hid" in navigator)) {
     logHid("WebHID is not supported in this browser. Use Google Chrome or Microsoft Edge.", "warn");
     return;
@@ -571,7 +774,7 @@ function buildKeyboard() {
 
       const paintKey = () => {
         if (state.mode === "custom") state.customColors[keyObj.id] = [...state.primary];
-        else if (state.mode === "ripple") state.ripples.push({ x: keyObj.x, y: keyObj.y, t: performance.now() });
+        else if (state.mode === "ripple" || state.mode === "shockwave") state.ripples.push({ x: keyObj.x, y: keyObj.y, t: performance.now() });
         else if (state.mode === "flash" || state.mode === "reactive_rainbow") {
           state.keyFlashes[keyObj.id] = performance.now();
           state.reactiveHues[keyObj.id] = Math.random();
@@ -589,13 +792,72 @@ function buildKeyboard() {
   window.addEventListener("mouseup", () => { state.painting = false; });
 }
 
+function fitKeyboardToFrame() {
+  const frame = els.keyboardGrid?.parentElement;
+  const grid = els.keyboardGrid;
+  if (!frame || !grid) return;
+  grid.style.transform = "none";
+  const cooler = document.getElementById("coolerPreview");
+  const extraW = cooler && cooler.offsetParent !== null ? cooler.offsetWidth + 24 : 0;
+  const availW = Math.max(200, frame.clientWidth - 32 - extraW);
+  const availH = Math.max(160, frame.clientHeight - 24);
+  const natW = grid.scrollWidth || 760;
+  const natH = grid.scrollHeight || 300;
+  const scale = Math.min(1, availW / natW, availH / natH);
+  grid.style.transformOrigin = "center center";
+  grid.style.transform = scale < 0.99 ? `scale(${scale.toFixed(3)})` : "none";
+}
+
+async function checkGithubUpdate() {
+  if (!GITHUB_REPO) return;
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`);
+    if (!res.ok) return;
+    const rel = await res.json();
+    const latest = String(rel.tag_name || "").replace(/^v/i, "").trim();
+    if (!latest || latest === APP_VERSION) return;
+    const asset = (rel.assets || []).find((a) => /\.exe$/i.test(a.name));
+    const dlUrl = asset?.browser_download_url || rel.html_url;
+    const btn = document.getElementById("updateBtn");
+    if (btn && dlUrl) {
+      btn.textContent = `Update v${latest}`;
+      btn.hidden = false;
+      btn.onclick = () => window.open(dlUrl, "_blank");
+    }
+  } catch { }
+}
+
+function boostScreenPixel(px) {
+  let r = px[0] || 0, g = px[1] || 0, b = px[2] || 0;
+  const maxC = Math.max(r, g, b);
+  if (maxC < 32) return [0, 0, 0];
+  // Smooth ramp for near-black backgrounds so dark screens stay black, while real colors hit full 255
+  const ramp = maxC < 65 ? (maxC - 32) / 33 : 1.0;
+  const gain = Math.min(2.6, 255 / maxC) * ramp;
+  r = Math.min(255, Math.round(r * gain));
+  g = Math.min(255, Math.round(g * gain));
+  b = Math.min(255, Math.round(b * gain));
+  const avg = (r + g + b) / 3;
+  r = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.45)));
+  g = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.45)));
+  b = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.45)));
+  return [r, g, b];
+}
+
+function getActiveColors(key, nowSec) {
+  if (!state.effectRainbow) return [state.primary, state.secondary];
+  const hue = (key.x * 0.65 + key.y * 0.15 - nowSec * (0.15 + state.speed * 0.35)) % 1;
+  return [hslToRgb(hue, 1, 0.52), hslToRgb((hue + 0.45) % 1, 1, 0.5)];
+}
+
 function computeKeyColor(key, nowSec) {
   const speed = 0.25 + state.speed * 2.2;
+  const [pri, sec] = getActiveColors(key, nowSec);
   let r = 0, g = 0, b = 0;
 
   switch (state.mode) {
     case "static":
-      [r, g, b] = state.primary;
+      [r, g, b] = pri;
       break;
     case "wave":
       [r, g, b] = hslToRgb(key.x * 0.85 + key.y * 0.15 - nowSec * speed * 0.25, 1, 0.5);
@@ -605,23 +867,29 @@ function computeKeyColor(key, nowSec) {
       break;
     case "breathing": {
       const pulse = 0.5 - 0.5 * Math.cos(nowSec * speed * 2.4);
-      [r, g, b] = state.primary.map((c) => Math.round(c * pulse));
+      [r, g, b] = pri.map((c) => Math.round(c * pulse));
       break;
     }
-    case "custom":
-      [r, g, b] = state.customColors[key.id] || [20, 24, 32];
+    case "custom": {
+      const c = state.customColors[key.id];
+      if (c && (c[0] > 0 || c[1] > 0 || c[2] > 0)) {
+        [r, g, b] = state.effectRainbow ? pri : c;
+      } else {
+        r = 0; g = 0; b = 0;
+      }
       break;
+    }
     case "ripple": {
-      [r, g, b] = state.secondary.map((c) => Math.round(c * 0.15));
+      [r, g, b] = state.effectRainbow ? [0, 0, 0] : sec.map((c) => Math.round(c * 0.15));
       const nowMs = nowSec * 1000;
       for (const rip of state.ripples) {
         const age = (nowMs - rip.t) / 1000;
         const radius = age * (0.6 + state.speed * 1.4);
         const dist = Math.hypot(key.x - rip.x, (key.y - rip.y) * 0.45);
         const ring = Math.max(0, 1 - Math.abs(dist - radius) * 7) * Math.max(0, 1 - age * 0.9);
-        r = Math.min(255, r + Math.round(state.primary[0] * ring));
-        g = Math.min(255, g + Math.round(state.primary[1] * ring));
-        b = Math.min(255, b + Math.round(state.primary[2] * ring));
+        r = Math.min(255, r + Math.round(pri[0] * ring));
+        g = Math.min(255, g + Math.round(pri[1] * ring));
+        b = Math.min(255, b + Math.round(pri[2] * ring));
       }
       break;
     }
@@ -629,9 +897,13 @@ function computeKeyColor(key, nowSec) {
       const flicker = 0.55 + 0.45 * Math.sin(nowSec * speed * 7 + key.x * 19 + key.row * 3.1)
         * Math.cos(nowSec * speed * 4.3 + key.x * 11);
       const heat = Math.max(0, Math.min(1, (key.y * 0.9 + 0.25) * flicker));
-      r = Math.round(255 * Math.min(1, heat * 1.6));
-      g = Math.round(140 * Math.pow(heat, 1.8));
-      b = Math.round(20 * Math.pow(heat, 3));
+      if (state.effectRainbow) {
+        r = Math.round(pri[0] * heat); g = Math.round(pri[1] * heat); b = Math.round(pri[2] * heat);
+      } else {
+        r = Math.round(255 * Math.min(1, heat * 1.6));
+        g = Math.round(140 * Math.pow(heat, 1.8));
+        b = Math.round(20 * Math.pow(heat, 3));
+      }
       break;
     }
     case "matrix": {
@@ -641,9 +913,9 @@ function computeKeyColor(key, nowSec) {
       if (dist < 0) dist += 1.2;
       const tail = dist < 0.55 ? Math.pow(1 - dist / 0.55, 2.2) : 0;
       const headBoost = dist < 0.09 ? 1 : 0;
-      r = Math.round(state.primary[0] * tail + (255 - state.primary[0]) * headBoost * 0.6);
-      g = Math.round(state.primary[1] * tail + (255 - state.primary[1]) * headBoost * 0.6);
-      b = Math.round(state.primary[2] * tail + (255 - state.primary[2]) * headBoost * 0.6);
+      r = Math.round(pri[0] * tail + (255 - pri[0]) * headBoost * 0.6);
+      g = Math.round(pri[1] * tail + (255 - pri[1]) * headBoost * 0.6);
+      b = Math.round(pri[2] * tail + (255 - pri[2]) * headBoost * 0.6);
       break;
     }
     case "twinkle": {
@@ -652,7 +924,7 @@ function computeKeyColor(key, nowSec) {
         const p = (nowSec * 1000 - tw.start) / tw.dur;
         if (p >= 0 && p <= 1) {
           const intensity = Math.sin(p * Math.PI);
-          const [tr, tg, tb] = hslToRgb(tw.hue, 0.85, 0.55);
+          const [tr, tg, tb] = state.effectRainbow ? hslToRgb(tw.hue, 0.9, 0.55) : pri;
           r = Math.round(tr * intensity);
           g = Math.round(tg * intensity);
           b = Math.round(tb * intensity);
@@ -664,26 +936,26 @@ function computeKeyColor(key, nowSec) {
       const w1 = Math.sin(key.x * 5 + nowSec * speed * 1.2);
       const w2 = Math.cos(key.y * 4 - nowSec * speed * 0.9 + key.x * 3);
       const mix = (w1 + w2 + 2) / 4;
-      r = Math.round(state.primary[0] * mix + state.secondary[0] * (1 - mix));
-      g = Math.round(state.primary[1] * mix + state.secondary[1] * (1 - mix));
-      b = Math.round(state.primary[2] * mix + state.secondary[2] * (1 - mix));
+      r = Math.round(pri[0] * mix + sec[0] * (1 - mix));
+      g = Math.round(pri[1] * mix + sec[1] * (1 - mix));
+      b = Math.round(pri[2] * mix + sec[2] * (1 - mix));
       break;
     }
     case "scanner": {
       const pos = 0.5 + 0.5 * Math.sin(nowSec * speed * 2.2);
       const glow = Math.max(0, 1 - Math.abs(key.x - pos) * 6.5);
-      r = Math.round(state.secondary[0] * 0.15 + state.primary[0] * glow);
-      g = Math.round(state.secondary[1] * 0.15 + state.primary[1] * glow);
-      b = Math.round(state.secondary[2] * 0.15 + state.primary[2] * glow);
+      r = Math.round(pri[0] * glow);
+      g = Math.round(pri[1] * glow);
+      b = Math.round(pri[2] * glow);
       break;
     }
     case "flash": {
-      const base = state.secondary.map((c) => Math.round(c * 0.18));
+      const base = state.effectRainbow ? [0, 0, 0] : sec.map((c) => Math.round(c * 0.18));
       const t = state.keyFlashes[key.id];
       const decay = t ? Math.max(0, 1 - (nowSec * 1000 - t) / (700 / (0.4 + state.speed))) : 0;
-      r = Math.min(255, base[0] + Math.round(state.primary[0] * decay));
-      g = Math.min(255, base[1] + Math.round(state.primary[1] * decay));
-      b = Math.min(255, base[2] + Math.round(state.primary[2] * decay));
+      r = Math.min(255, base[0] + Math.round(pri[0] * decay));
+      g = Math.min(255, base[1] + Math.round(pri[1] * decay));
+      b = Math.min(255, base[2] + Math.round(pri[2] * decay));
       break;
     }
     case "reactive_rainbow": {
@@ -735,10 +1007,13 @@ function computeKeyColor(key, nowSec) {
     }
     case "ocean": {
       const w = 0.5 + 0.5 * Math.sin(key.x * 5.2 - nowSec * speed * 1.3 + Math.cos(key.y * 3 + nowSec * 0.8));
-      const foam = Math.pow(w, 3);
-      r = Math.round(10 + 20 * w + 210 * foam);
-      g = Math.round(55 + 165 * w + 35 * foam);
-      b = Math.round(145 + 100 * w);
+      const foam = Math.pow(w, 3.2);
+      const baseR = sec[0] * 0.35 * (1 - w) + pri[0] * w;
+      const baseG = sec[1] * 0.35 * (1 - w) + pri[1] * w;
+      const baseB = sec[2] * 0.35 * (1 - w) + pri[2] * w;
+      r = Math.min(255, Math.round(baseR + (255 - baseR) * foam * 0.65));
+      g = Math.min(255, Math.round(baseG + (255 - baseG) * foam * 0.65));
+      b = Math.min(255, Math.round(baseB + (255 - baseB) * foam * 0.65));
       break;
     }
     case "neon_dual": {
@@ -746,18 +1021,22 @@ function computeKeyColor(key, nowSec) {
       const p2 = 1 - p1;
       const d1 = Math.max(0, 1 - Math.abs(key.x - p1) * 5.5);
       const d2 = Math.max(0, 1 - Math.abs(key.x - p2) * 5.5);
-      r = Math.min(255, Math.round(state.primary[0] * d1 + state.secondary[0] * d2 + 12));
-      g = Math.min(255, Math.round(state.primary[1] * d1 + state.secondary[1] * d2 + 14));
-      b = Math.min(255, Math.round(state.primary[2] * d1 + state.secondary[2] * d2 + 22));
+      r = Math.min(255, Math.round(pri[0] * d1 + sec[0] * d2));
+      g = Math.min(255, Math.round(pri[1] * d1 + sec[1] * d2));
+      b = Math.min(255, Math.round(pri[2] * d1 + sec[2] * d2));
       break;
     }
     case "meteor": {
       const streak = ((key.x * 0.75 + key.y * 0.45 - nowSec * speed * 0.65) % 1 + 1) % 1;
-      const tail = streak < 0.28 ? Math.pow(1 - streak / 0.28, 2.4) : 0;
-      const [mr, mg, mb] = hslToRgb((nowSec * 0.08 + key.y * 0.15) % 1, 0.9, 0.6);
-      r = Math.min(255, Math.round(mr * tail + (streak < 0.04 ? 255 : 0)));
-      g = Math.min(255, Math.round(mg * tail + (streak < 0.04 ? 255 : 0)));
-      b = Math.min(255, Math.round(mb * tail + (streak < 0.04 ? 255 : 0)));
+      const tail = streak < 0.30 ? Math.pow(1 - streak / 0.30, 2.2) : 0;
+      const head = streak < 0.05 ? 1 : 0;
+      const mix = streak < 0.30 ? streak / 0.30 : 1;
+      const tr = pri[0] * (1 - mix) + sec[0] * mix;
+      const tg = pri[1] * (1 - mix) + sec[1] * mix;
+      const tb = pri[2] * (1 - mix) + sec[2] * mix;
+      r = Math.min(255, Math.round(tr * tail + pri[0] * head * 0.5));
+      g = Math.min(255, Math.round(tg * tail + pri[1] * head * 0.5));
+      b = Math.min(255, Math.round(tb * tail + pri[2] * head * 0.5));
       break;
     }
     case "helix": {
@@ -765,9 +1044,9 @@ function computeKeyColor(key, nowSec) {
       const y2 = 0.5 - 0.42 * Math.sin(key.x * 8 - nowSec * speed * 1.6);
       const d1 = Math.max(0, 1 - Math.abs(key.y - y1) * 2.6);
       const d2 = Math.max(0, 1 - Math.abs(key.y - y2) * 2.6);
-      r = Math.min(255, Math.round(state.primary[0] * d1 + state.secondary[0] * d2));
-      g = Math.min(255, Math.round(state.primary[1] * d1 + state.secondary[1] * d2));
-      b = Math.min(255, Math.round(state.primary[2] * d1 + state.secondary[2] * d2));
+      r = Math.min(255, Math.round(pri[0] * d1 + sec[0] * d2));
+      g = Math.min(255, Math.round(pri[1] * d1 + sec[1] * d2));
+      b = Math.min(255, Math.round(pri[2] * d1 + sec[2] * d2));
       break;
     }
     case "vortex": {
@@ -778,28 +1057,70 @@ function computeKeyColor(key, nowSec) {
       [r, g, b] = hslToRgb((angle + dist * 0.6 - nowSec * speed * 0.35) % 1, 1, 0.5);
       break;
     }
+    case "shockwave": {
+      const nowMs = performance.now();
+      let intensity = 0;
+      for (const rp of state.ripples) {
+        const age = (nowMs - rp.t) / 1000;
+        const rad = age * (0.9 + speed * 0.8);
+        const dist = Math.hypot(key.x - rp.x, (key.y - rp.y) * 0.55);
+        const ring = Math.max(0, 1 - Math.abs(dist - rad) * 9.0) * Math.max(0, 1 - age * 1.1);
+        intensity = Math.min(1, intensity + ring);
+      }
+      r = Math.round(sec[0] * intensity);
+      g = Math.round(sec[1] * intensity);
+      b = Math.round(sec[2] * intensity);
+      break;
+    }
+    case "rain_thunder": {
+      const nowMs = performance.now();
+      let rain = 0;
+      for (const drop of state.rainDrops) {
+        if (Math.abs(key.x - drop.x) < 0.045) {
+          const dy = drop.y - key.y;
+          if (dy >= -0.06 && dy <= 0.30) {
+            const tail = dy < 0 ? 1 - (-dy / 0.06) : Math.pow(1 - dy / 0.30, 2.2);
+            rain = Math.max(rain, tail);
+          }
+        }
+      }
+
+      // Double-flicker lightning strike
+      const tAge = (nowMs - state.thunderState.startMs) / 1000;
+      let flash = 0;
+      if (tAge >= 0 && tAge < 0.48) {
+        const flicker = (tAge < 0.08) ? 1.0 : (tAge < 0.14 ? 0.2 : (tAge < 0.24 ? 0.9 : Math.max(0, 1 - (tAge - 0.24) / 0.24)));
+        const boltDist = Math.abs(key.x - state.thunderState.strikeX + Math.sin(key.y * 9) * 0.04);
+        const bolt = Math.max(0, 1 - boltDist * 5.2);
+        flash = flicker * (0.28 + 0.72 * bolt);
+      }
+
+      r = Math.min(255, Math.round(pri[0] * 0.35 * rain + 220 * flash));
+      g = Math.min(255, Math.round(pri[1] * 0.85 * rain + 235 * flash));
+      b = Math.min(255, Math.round(Math.max(pri[2], 210) * rain + 255 * flash));
+      break;
+    }
     case "screen":
       if (state.screenCtx && state.screenVideo?.readyState >= 2) {
         const sx = Math.min(15, Math.max(0, Math.floor(key.x * 16)));
         const sy = Math.min(5, Math.max(0, Math.floor(key.y * 6)));
-        const px = state.screenCtx.getImageData(sx, sy, 1, 1).data;
-        const boost = (v) => Math.min(255, Math.round(Math.pow(v / 255, 0.65) * 255));
-        r = boost(px[0]); g = boost(px[1]); b = boost(px[2]);
-        const avg = (r + g + b) / 3;
-        r = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.45)));
-        g = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.45)));
-        b = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.45)));
+        [r, g, b] = boostScreenPixel(state.screenCtx.getImageData(sx, sy, 1, 1).data);
       } else if (state.directScreenPixels) {
         const sx = Math.min(15, Math.max(0, Math.floor(key.x * 16)));
         const sy = Math.min(5, Math.max(0, Math.floor(key.y * 6)));
-        const px = state.directScreenPixels[sy * 16 + sx] || [0, 0, 0];
-        const boost = (v) => Math.min(255, Math.round(Math.pow(v / 255, 0.65) * 255));
-        r = boost(px[0]); g = boost(px[1]); b = boost(px[2]);
-        const avg = (r + g + b) / 3;
-        r = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.45)));
-        g = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.45)));
-        b = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.45)));
-      } else [r, g, b] = [25, 30, 40];
+        [r, g, b] = boostScreenPixel(state.directScreenPixels[sy * 16 + sx] || [0, 0, 0]);
+      } else[r, g, b] = [25, 30, 40];
+      break;
+    case "edge_ambilight":
+      if (state.directScreenPixels) {
+        const sx = Math.min(15, Math.max(0, Math.floor(key.x * 16)));
+        const sy = Math.min(5, Math.max(0, Math.floor(key.y * 6)));
+        let ex = sx, ey = sy;
+        if (key.y <= 0.25) ey = 0;
+        else if (key.y >= 0.75) ey = 5;
+        else ex = key.x < 0.5 ? 0 : 15;
+        [r, g, b] = boostScreenPixel(state.directScreenPixels[ey * 16 + ex] || [0, 0, 0]);
+      } else[r, g, b] = [20, 24, 34];
       break;
     case "audio":
       if (state.audioAnalyser && state.audioData) {
@@ -813,15 +1134,122 @@ function computeKeyColor(key, nowSec) {
           r = 0; g = 0; b = 0;
         }
       } else {
-        // Direct Windows System Audio Bars (synchronized symmetrical wave, black when silent)
+        // Direct Windows System Audio Visualizers (via /api/audio)
+        const silentMs = performance.now() - state.lastAudioActiveMs;
+        if (silentMs > 5000) {
+          const fade = Math.min(1, (silentMs - 5000) / 1000);
+          r = Math.round(pri[0] * fade);
+          g = Math.round(pri[1] * fade);
+          b = Math.round(pri[2] * fade);
+          break;
+        }
         const col = Math.min(15, Math.max(0, Math.floor(key.x * 16)));
         const distFromCenter = Math.abs(col - 7.5);
         const hIdx = Math.min(15, Math.floor(distFromCenter * 2));
-        const val = state.directAudioHistory[hIdx] || 0;
-        if (val > 0.025 && (1 - key.y) <= val) {
-          [r, g, b] = hslToRgb((key.x * 0.65 + nowSec * 0.12) % 1, 1, 0.52);
-        } else {
-          r = 0; g = 0; b = 0;
+        const waveVal = state.directAudioHistory[hIdx] || 0;
+        const instantVal = state.directAudioHistory[0] || 0;
+        const rowPct = 1 - key.y;
+
+        switch (state.audioStyle) {
+          case "center_custom":
+            if (waveVal > 0.025 && rowPct <= waveVal) {
+              r = Math.round(pri[0] * (1 - rowPct) + sec[0] * rowPct);
+              g = Math.round(pri[1] * (1 - rowPct) + sec[1] * rowPct);
+              b = Math.round(pri[2] * (1 - rowPct) + sec[2] * rowPct);
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          case "vu_ltr":
+            if (instantVal > 0.025 && key.x <= instantVal) {
+              [r, g, b] = key.x < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          case "vu_rtl":
+            if (instantVal > 0.025 && (1 - key.x) <= instantVal) {
+              [r, g, b] = (1 - key.x) < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          case "vu_dual": {
+            const edgeDist = Math.min(key.x, 1 - key.x) * 2;
+            if (instantVal > 0.025 && edgeDist <= instantVal) {
+              [r, g, b] = edgeDist < 0.65 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "eq_bars": {
+            const eqIdx = (col * 3 + Math.floor(nowSec * 2)) % 8;
+            const eqH = state.directAudioHistory[eqIdx] || 0;
+            if (eqH > 0.025 && rowPct <= eqH) {
+              [r, g, b] = hslToRgb((0.33 - rowPct * 0.33 + nowSec * 0.04) % 1, 1, 0.5);
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "eq_fire": {
+            const eqIdx = (col * 5 + Math.floor(nowSec * 3)) % 8;
+            const eqH = state.directAudioHistory[eqIdx] || 0;
+            if (eqH > 0.025 && rowPct <= eqH) {
+              if (state.effectRainbow) {
+                [r, g, b] = pri;
+              } else {
+                r = 255;
+                g = Math.round(60 + rowPct * 165);
+                b = Math.round(rowPct > 0.8 ? 80 : 0);
+              }
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "eq_top_down": {
+            const eqIdx = (col * 3 + Math.floor(nowSec * 2)) % 8;
+            const eqH = state.directAudioHistory[eqIdx] || 0;
+            if (eqH > 0.025 && key.y <= eqH) {
+              r = Math.round(pri[0] * (1 - key.y) + sec[0] * key.y);
+              g = Math.round(pri[1] * (1 - key.y) + sec[1] * key.y);
+              b = Math.round(pri[2] * (1 - key.y) + sec[2] * key.y);
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "vu_top_down":
+            if (instantVal > 0.025 && key.y <= instantVal) {
+              [r, g, b] = key.y < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          case "vu_bot_up":
+            if (instantVal > 0.025 && rowPct <= instantVal) {
+              [r, g, b] = rowPct < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          case "vu_vert_split": {
+            const vDist = Math.abs(key.y - 0.5) * 2;
+            if (instantVal > 0.025 && vDist <= instantVal) {
+              [r, g, b] = vDist < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "vu_diag_ltr": {
+            const diag = (key.x + key.y) * 0.5;
+            if (instantVal > 0.025 && diag <= instantVal) {
+              [r, g, b] = diag < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "vu_diag_rtl": {
+            const diag = ((1 - key.x) + key.y) * 0.5;
+            if (instantVal > 0.025 && diag <= instantVal) {
+              [r, g, b] = diag < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          case "vu_cross": {
+            const edge = Math.min(key.x, 1 - key.x, key.y, 1 - key.y) * 2;
+            if (instantVal > 0.025 && edge <= instantVal) {
+              [r, g, b] = edge < 0.6 ? pri : sec;
+            } else { r = 0; g = 0; b = 0; }
+            break;
+          }
+          default: // center_rainbow
+            if (waveVal > 0.025 && rowPct <= waveVal) {
+              [r, g, b] = hslToRgb((key.x * 0.65 + nowSec * 0.12) % 1, 1, 0.52);
+            } else { r = 0; g = 0; b = 0; }
+            break;
         }
       }
       break;
@@ -843,6 +1271,33 @@ function computeKeyColor(key, nowSec) {
         b = Math.round(bb * glow);
       }
       break;
+    case "led_game": {
+      const nowMs = nowSec * 1000;
+      if (state.gameFlash && nowMs < state.gameFlash.untilMs) {
+        r = state.gameFlash.r; g = state.gameFlash.g; b = state.gameFlash.b;
+      } else if (state.gameType === "reaction" && state.gameTargetKey === key.id) {
+        r = 0; g = 255; b = 120;
+      } else if (state.gameType === "simon" && state.simonLitKey === key.id) {
+        r = 0; g = 220; b = 255;
+      } else if (state.gameType === "snake" && state.snakeBody.length > 0) {
+        const head = state.snakeBody[0];
+        const headKey = state.snakeRows?.[head.r]?.[head.c];
+        const foodKey = state.snakeFood ? state.snakeRows?.[state.snakeFood.r]?.[state.snakeFood.c] : null;
+        if (headKey && headKey.id === key.id) {
+          r = 0; g = 255; b = 255;
+        } else if (state.snakeBody.some((seg, idx) => idx > 0 && state.snakeRows?.[seg.r]?.[seg.c]?.id === key.id)) {
+          r = 0; g = 220; b = 85;
+        } else if (foodKey && foodKey.id === key.id) {
+          const pulse = 0.65 + 0.35 * Math.sin(nowSec * 10);
+          r = Math.round(255 * pulse); g = Math.round(50 * pulse); b = 20;
+        } else {
+          r = 0; g = 0; b = 0;
+        }
+      } else {
+        r = 0; g = 0; b = 0;
+      }
+      break;
+    }
   }
   return [
     Math.round(r * state.brightness),
@@ -852,6 +1307,11 @@ function computeKeyColor(key, nowSec) {
 }
 
 let lastFrameMs = 0;
+const CPU_KEYS = ["F1", "F2", "F3", "F4", "F5", "F6"];
+const RAM_KEYS = ["F7", "F8", "F9", "F10", "F11", "F12"];
+const CTRL_SHORTCUTS = new Set(["ControlLeft", "ControlRight", "KeyC", "KeyV", "KeyX", "KeyZ", "KeyY", "KeyA", "KeyS", "KeyF", "KeyW", "KeyT"]);
+const ALT_SHORTCUTS = new Set(["AltLeft", "AltRight", "Tab", "F4"]);
+
 function updateEffectColors(nowMs) {
   const dt = Math.min(0.1, (nowMs - lastFrameMs) / 1000 || 0.016);
   lastFrameMs = nowMs;
@@ -864,6 +1324,20 @@ function updateEffectColors(nowMs) {
       d.y = (d.y + d.speed * mult * dt) % 1.2;
     }
   }
+  if (state.mode === "rain_thunder") {
+    if (nowMs >= state.thunderState.nextMs) {
+      state.thunderState.startMs = nowMs;
+      state.thunderState.strikeX = 0.1 + Math.random() * 0.8;
+      state.thunderState.nextMs = nowMs + 2600 + Math.random() * 4400;
+    }
+    const fallSpeed = 0.24 + state.speed * 0.34;
+    for (const d of state.rainDrops) d.y += dt * fallSpeed * d.v;
+    state.rainDrops = state.rainDrops.filter((d) => d.y < 1.35);
+    if (state.rainDrops.length < 7 && Math.random() < 0.06 + state.speed * 0.06) {
+      state.rainDrops.push({ x: 0.04 + Math.random() * 0.92, y: -0.1, v: 0.8 + Math.random() * 0.4 });
+    }
+  }
+
   if (state.mode === "twinkle") {
     for (const k of state.keys) {
       const tw = state.twinkles[k.id];
@@ -913,8 +1387,117 @@ function updateEffectColors(nowMs) {
     state.audioPeak = Math.max(35, state.audioPeak * 0.94 + maxBin * 0.06, maxBin);
   }
 
+  if (state.idleTimeoutSec > 0 && state.idleSec >= state.idleTimeoutSec) {
+    state.idleFactor = Math.max(0, state.idleFactor - dt * 0.45); // ~2.2s smooth fade out
+  } else {
+    state.idleFactor = Math.min(1, state.idleFactor + dt * 4.0); // fast smooth wake-up
+  }
+
   for (const key of state.keys) {
-    const [r, g, b] = computeKeyColor(key, nowSec);
+    let [r, g, b] = computeKeyColor(key, nowSec);
+
+    // Smart Modifier & CapsLock Indicators
+    if (state.smartModEnabled) {
+      if (state.ctrlHeld) {
+        if (CTRL_SHORTCUTS.has(key.id)) { r = 0; g = 235; b = 255; }
+        else { r = Math.round(r * 0.15); g = Math.round(g * 0.15); b = Math.round(b * 0.15); }
+      } else if (state.altHeld) {
+        if (ALT_SHORTCUTS.has(key.id)) { r = 255; g = 185; b = 0; }
+        else { r = Math.round(r * 0.15); g = Math.round(g * 0.15); b = Math.round(b * 0.15); }
+      }
+      if (state.capsLock && key.id === "CapsLock") {
+        r = 255; g = 35; b = 35;
+      }
+    }
+
+    // 6-Row Full-Keyboard PC Hardware HUD:
+    // Row 0: CPU %, Row 1: RAM %, Row 2: Disk %, Row 3: Network %, Row 4: GPU %, Row 5: Volume %
+    if (state.hwHudEnabled) {
+      const rowMetrics = [
+        { pct: state.sysCpu, c0: [0, 235, 90], c1: [255, 45, 30] },       // Row 0: CPU (Green -> Red)
+        { pct: state.sysRam, c0: [0, 220, 255], c1: [210, 50, 255] },     // Row 1: RAM (Cyan -> Magenta)
+        { pct: state.sysDisk, c0: [255, 195, 0], c1: [255, 70, 0] },      // Row 2: Disk (Gold -> Orange-Red)
+        { pct: state.sysNet, c0: [0, 255, 170], c1: [40, 140, 255] },     // Row 3: Network (Mint -> Blue)
+        { pct: state.sysGpu, c0: [160, 70, 255], c1: [255, 30, 140] },    // Row 4: GPU (Purple -> Hot Pink)
+        { pct: state.currentMuted ? 100 : (state.currentVolume ?? 0.5) * 100, c0: [0, 255, 80], c1: [255, 40, 30] }, // Row 5: Volume
+      ];
+      const m = rowMetrics[key.row];
+      if (m) {
+        if (key.row === 5 && state.currentMuted) {
+          const pulse = 0.45 + 0.45 * Math.sin(nowSec * 12);
+          r = Math.round(255 * pulse); g = 0; b = 0;
+        } else if (key.x <= (m.pct / 100) + 0.02 && m.pct > 1) {
+          const t = key.x;
+          r = Math.round(m.c0[0] * (1 - t) + m.c1[0] * t);
+          g = Math.round(m.c0[1] * (1 - t) + m.c1[1] * t);
+          b = Math.round(m.c0[2] * (1 - t) + m.c1[2] * t);
+        } else {
+          r = 0; g = 0; b = 0;
+        }
+      }
+    }
+
+    // Volume Knob Overlay: fades in/out across entire keyboard from Right -> Left
+    if (state.volumeOverlayEnabled && nowMs < state.volOverlayUntil && state.currentVolume !== null) {
+      const elapsed = nowMs - state.volOverlayStart;
+      const remaining = state.volOverlayUntil - nowMs;
+      const env = Math.min(1, elapsed / 140) * Math.min(1, remaining / 550);
+      const rtlPos = 1 - key.x; // 0 on right edge (knob), 1 on left edge (Esc)
+      let vr = 0, vg = 0, vb = 0;
+      if (state.currentMuted) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 14);
+        vr = Math.round(255 * pulse * state.brightness);
+      } else if (rtlPos <= state.currentVolume + 0.01) {
+        // Smooth Green -> Yellow -> Red gradient from Right -> Left
+        if (rtlPos <= 0.5) {
+          const t = rtlPos / 0.5;
+          vr = Math.round(255 * t);
+          vg = Math.round(255 - 25 * t);
+          vb = Math.round(60 * (1 - t));
+        } else {
+          const t = (rtlPos - 0.5) / 0.5;
+          vr = 255;
+          vg = Math.round(230 * (1 - t) + 25 * t);
+          vb = 0;
+        }
+        vr = Math.round(vr * state.brightness);
+        vg = Math.round(vg * state.brightness);
+        vb = Math.round(vb * state.brightness);
+      }
+      r = Math.round(r * (1 - env) + vr * env);
+      g = Math.round(g * (1 - env) + vg * env);
+      b = Math.round(b * (1 - env) + vb * env);
+    }
+
+    // Tactile Copy / Paste / Screenshot Confirmation Wave
+    if (state.tactileWaveEnabled && state.waveEvent) {
+      const elapsed = nowMs - state.waveEvent.startMs;
+      if (elapsed >= 0 && elapsed < 650) {
+        const p = elapsed / 650;
+        let wr = 0, wg = 0, wb = 0, glow = 0;
+        if (state.waveEvent.type === "copy") {
+          glow = Math.max(0, 1 - Math.abs(key.x - p * 1.2 + 0.1) * 4.5);
+          wr = 0; wg = 255; wb = 100;
+        } else if (state.waveEvent.type === "paste") {
+          glow = Math.max(0, 1 - Math.abs((1 - key.x) - p * 1.2 + 0.1) * 4.5);
+          wr = 0; wg = 225; wb = 255;
+        } else {
+          glow = Math.max(0, 1 - p);
+          wr = 255; wg = 230; wb = 120;
+        }
+        r = Math.min(255, Math.round(r * (1 - glow * 0.85) + wr * glow));
+        g = Math.min(255, Math.round(g * (1 - glow * 0.85) + wg * glow));
+        b = Math.min(255, Math.round(b * (1 - glow * 0.85) + wb * glow));
+      }
+    }
+
+    // Auto Idle-Off smooth fade-down (1.0 -> 0.0)
+    if (state.idleFactor < 0.999) {
+      r = Math.round(r * state.idleFactor);
+      g = Math.round(g * state.idleFactor);
+      b = Math.round(b * state.idleFactor);
+    }
+
     key.rgb = [r, g, b];
   }
 }
@@ -926,37 +1509,27 @@ function renderLoop(nowMs) {
     key.el.style.setProperty("--led", `rgb(${r}, ${g}, ${b})`);
     key.el.style.color = r + g + b > 340 ? "#ffffff" : "#b8c2d1";
   }
+  updateCoolerPreview(nowMs);
   requestAnimationFrame(renderLoop);
 }
 
 async function pollDirectSystemSync() {
-  if (state.directPollBusy || !state.hasLocalServer) return;
-  const markNoServer = () => {
-    state.hasLocalServer = false;
-    const btn = document.getElementById("startSyncBtn");
-    if (btn) btn.hidden = false;
-    els.syncHint.textContent = "Hosted mode (GitHub Pages): click below and pick a Tab/Entire Screen with 'Share audio' enabled.";
-  };
-
-  if (state.mode === "screen" && !(state.screenCtx && state.screenVideo?.readyState >= 2)) {
+  if (state.directPollBusy) return;
+  if ((state.mode === "screen" || state.mode === "edge_ambilight") && !(state.screenCtx && state.screenVideo?.readyState >= 2)) {
     state.directPollBusy = true;
     try {
-      const res = await fetch(`${state.apiBase}/api/screen`);
+      const res = await fetch("/api/screen");
       if (res.ok) {
         const data = await res.json();
         if (data.ok) state.directScreenPixels = data.pixels;
-      } else {
-        markNoServer();
       }
-    } catch {
-      markNoServer();
-    } finally {
+    } catch { } finally {
       state.directPollBusy = false;
     }
   } else if ((state.mode === "audio" || state.mode === "bass_pulse") && !state.audioAnalyser) {
     state.directPollBusy = true;
     try {
-      const res = await fetch(`${state.apiBase}/api/audio`);
+      const res = await fetch("/api/audio");
       if (res.ok) {
         const data = await res.json();
         const peak = data.peak || 0;
@@ -965,35 +1538,80 @@ async function pollDirectSystemSync() {
         if (peak < 0.01) {
           state.directAudioTarget = 0;
         } else {
+          state.lastAudioActiveMs = performance.now();
           const norm = Math.min(1, (peak / Math.max(0.12, state.directAudioPeakMax)) * state.sensitivity);
           state.directAudioTarget = Math.pow(norm, 1.1);
         }
-      } else {
-        markNoServer();
       }
-    } catch {
-      markNoServer();
-    } finally {
+    } catch { } finally {
       state.directPollBusy = false;
     }
   }
 }
 
-// Background Web Worker ticker so streaming keeps running when switching browser tabs
+async function pollSystemStatus() {
+  const now = performance.now();
+  if (state.sysPollBusy || now - state.lastSysPoll < 110) return;
+  state.sysPollBusy = true;
+  state.lastSysPoll = now;
+  try {
+    const res = await fetch("/api/system/status");
+    if (res.ok) {
+      const d = await res.json();
+      state.idleSec = d.idleSec ?? 0;
+      state.sysCpu = d.cpu ?? 0;
+      state.sysRam = d.ram ?? 0;
+      state.sysDisk = d.disk ?? 0;
+      state.sysNet = d.net ?? 0;
+      state.sysGpu = d.gpu ?? 0;
+      state.capsLock = Boolean(d.capsLock);
+      state.ctrlHeld = Boolean(d.ctrlHeld);
+      state.altHeld = Boolean(d.altHeld);
+      if (d.actionId && d.actionId !== state.lastActionId) {
+        if (state.lastActionId !== 0 && d.action) {
+          state.waveEvent = { type: d.action, startMs: performance.now() };
+        }
+        state.lastActionId = d.actionId;
+      }
+      if (state.currentVolume === null) {
+        state.currentVolume = d.volume;
+        state.currentMuted = Boolean(d.muted);
+      } else if (Math.abs(d.volume - state.currentVolume) > 0.004 || Boolean(d.muted) !== state.currentMuted) {
+        const nowMs = performance.now();
+        state.currentVolume = d.volume;
+        state.currentMuted = Boolean(d.muted);
+        // Only start fade-in if overlay wasn't already active, so fast scrolling never blinks back to rainbow
+        if (nowMs >= state.volOverlayUntil) {
+          state.volOverlayStart = nowMs;
+        }
+        state.volOverlayUntil = nowMs + 2000;
+      }
+    }
+  } catch { } finally {
+    state.sysPollBusy = false;
+  }
+}
+
+// Background Web Worker ticker (65ms = ~15fps to avoid MCU buffer saturation/flicker)
 const bgWorker = new Worker(
-  URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 45);"], { type: "application/javascript" }))
+  URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 65);"], { type: "application/javascript" }))
 );
 bgWorker.onmessage = () => {
   pollDirectSystemSync();
-  if (!state.nativeMode && state.hidDevice?.opened && els.liveStreamToggle.checked) {
+  pollSystemStatus();
+  if ((state.nativeHid || state.hidDevice?.opened) && els.liveStreamToggle.checked) {
     if (document.hidden) updateEffectColors(performance.now());
     streamLiveFrame();
+  }
+  if (state.coolerConnected && els.coolerModeSelect?.value === "sync") {
+    if (document.hidden && !els.liveStreamToggle.checked) updateEffectColors(performance.now());
+    streamCoolerFrame();
   }
 };
 
 window.addEventListener("beforeunload", () => {
   if (state.hidDevice?.opened && els.liveStreamToggle.checked) {
-    state.hidDevice.sendReport(state.reportId, buildPacket(CMD.CLOSE_TB_LIGHT, [])).catch(() => {});
+    state.hidDevice.sendReport(state.reportId, buildPacket(CMD.CLOSE_TB_LIGHT, [])).catch(() => { });
   }
 });
 
@@ -1039,6 +1657,151 @@ async function startLiveSync() {
   }
 }
 
+let saveTimer = null;
+function scheduleSaveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const payload = {
+      mode: state.mode,
+      primary: els.primaryColor.value,
+      secondary: els.secondaryColor.value,
+      brightness: els.brightnessSlider.value,
+      speed: els.speedSlider.value,
+      sensitivity: els.sensitivitySlider.value,
+      audioStyle: state.audioStyle,
+      idleTimeoutSec: state.idleTimeoutSec,
+      volumeOverlayEnabled: state.volumeOverlayEnabled,
+      hwHudEnabled: state.hwHudEnabled,
+      smartModEnabled: state.smartModEnabled,
+      tactileWaveEnabled: state.tactileWaveEnabled,
+      effectRainbow: state.effectRainbow,
+      modeConfigs: state.modeConfigs,
+      customColors: state.customColors,
+      liveStream: els.liveStreamToggle.checked,
+      gamepadHotkey: state.gamepadHotkey,
+      gamepadBindings: state.gamepadBindings,
+      deadzone: Math.round(state.analogDeadzone * 100),
+      maxTravelMm: state.analogMaxMm,
+      curve: state.analogCurve,
+    };
+    try { localStorage.setItem("hive75_profile", JSON.stringify(payload)); } catch { }
+    fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => { });
+  }, 300);
+}
+
+function applyLoadedSettings(p) {
+  if (!p) return;
+  if (p.mode) {
+    state.mode = p.mode;
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === p.mode));
+    els.paintTools.hidden = p.mode !== "custom";
+    if (els.audioTools) els.audioTools.hidden = p.mode !== "audio";
+    els.syncTools.hidden = !(p.mode === "screen" || p.mode === "audio" || p.mode === "bass_pulse");
+  }
+  if (p.audioStyle) {
+    state.audioStyle = p.audioStyle;
+    if (els.audioStyleSelect) els.audioStyleSelect.value = p.audioStyle;
+  }
+  if (p.idleTimeoutSec !== undefined) {
+    state.idleTimeoutSec = Number(p.idleTimeoutSec) || 0;
+    if (els.idleTimeoutSelect) els.idleTimeoutSelect.value = String(state.idleTimeoutSec);
+  }
+  if (typeof p.volumeOverlayEnabled === "boolean") {
+    state.volumeOverlayEnabled = p.volumeOverlayEnabled;
+    if (els.volumeOverlayToggle) els.volumeOverlayToggle.checked = p.volumeOverlayEnabled;
+  }
+  if (typeof p.hwHudEnabled === "boolean") {
+    state.hwHudEnabled = p.hwHudEnabled;
+    if (els.hwHudToggle) els.hwHudToggle.checked = p.hwHudEnabled;
+  }
+  if (typeof p.smartModEnabled === "boolean") {
+    state.smartModEnabled = p.smartModEnabled;
+    if (els.smartModToggle) els.smartModToggle.checked = p.smartModEnabled;
+  }
+  if (typeof p.tactileWaveEnabled === "boolean") {
+    state.tactileWaveEnabled = p.tactileWaveEnabled;
+    if (els.tactileWaveToggle) els.tactileWaveToggle.checked = p.tactileWaveEnabled;
+  }
+  if (p.modeConfigs) state.modeConfigs = p.modeConfigs;
+  if (typeof p.effectRainbow === "boolean") {
+    state.effectRainbow = p.effectRainbow;
+    if (els.effectRainbowToggle) els.effectRainbowToggle.checked = p.effectRainbow;
+  }
+  if (p.primary) {
+    els.primaryColor.value = p.primary;
+    state.primary = hexToRgb(p.primary);
+    els.primaryHex.textContent = p.primary.toUpperCase();
+  }
+  if (p.secondary) {
+    els.secondaryColor.value = p.secondary;
+    state.secondary = hexToRgb(p.secondary);
+    els.secondaryHex.textContent = p.secondary.toUpperCase();
+  }
+  if (p.brightness !== undefined) {
+    els.brightnessSlider.value = p.brightness;
+    state.brightness = Number(p.brightness) / 100;
+    els.brightnessVal.textContent = `${p.brightness}%`;
+  }
+  if (p.speed !== undefined) {
+    els.speedSlider.value = p.speed;
+    state.speed = Number(p.speed) / 100;
+    els.speedVal.textContent = `${p.speed}%`;
+  }
+  if (p.sensitivity !== undefined) {
+    els.sensitivitySlider.value = p.sensitivity;
+    state.sensitivity = Number(p.sensitivity) / 100;
+    els.sensitivityVal.textContent = `${p.sensitivity}%`;
+  }
+  if (p.customColors) state.customColors = p.customColors;
+  if (typeof p.liveStream === "boolean") els.liveStreamToggle.checked = p.liveStream;
+  if (p.gamepadHotkey) state.gamepadHotkey = p.gamepadHotkey;
+  if (p.gamepadBindings) state.gamepadBindings = { ...state.gamepadBindings, ...p.gamepadBindings };
+  if (p.deadzone !== undefined) {
+    state.analogDeadzone = Number(p.deadzone) / 100;
+    const dzS = document.getElementById("deadzoneSlider");
+    const dzN = document.getElementById("deadzoneNum");
+    if (dzS) dzS.value = p.deadzone;
+    if (dzN) dzN.value = p.deadzone;
+  }
+  if (p.maxTravelMm !== undefined) {
+    state.analogMaxMm = Number(p.maxTravelMm);
+    const mtS = document.getElementById("maxTravelSlider");
+    const mtN = document.getElementById("maxTravelNum");
+    if (mtS) mtS.value = Math.round(state.analogMaxMm * 10);
+    if (mtN) mtN.value = state.analogMaxMm.toFixed(1);
+  }
+  if (p.curve !== undefined) {
+    state.analogCurve = Number(p.curve);
+    const cS = document.getElementById("curveSlider");
+    const cN = document.getElementById("curveNum");
+    if (cS) cS.value = Math.round(state.analogCurve * 10);
+    if (cN) cN.value = state.analogCurve.toFixed(1);
+  }
+  if (typeof window.refreshGamepadBindingsUI === "function") window.refreshGamepadBindingsUI();
+}
+
+async function loadSavedSettings() {
+  try {
+    const res = await fetch("/api/settings");
+    if (res.ok) {
+      const json = await res.json();
+      if (json.ok && json.settings) {
+        applyLoadedSettings(json.settings);
+        logHid("Restored your saved colors, effect, and settings.", "ok");
+        return;
+      }
+    }
+  } catch { }
+  try {
+    const raw = localStorage.getItem("hive75_profile");
+    if (raw) applyLoadedSettings(JSON.parse(raw));
+  } catch { }
+}
+
 function wireEvents() {
   HARDWARE_MODES.forEach((m) => {
     const opt = document.createElement("option");
@@ -1047,15 +1810,222 @@ function wireEvents() {
     els.hwModeSelect.appendChild(opt);
   });
 
+  const saveCurrentModeConfig = () => {
+    state.modeConfigs[state.mode] = {
+      primary: els.primaryColor.value,
+      secondary: els.secondaryColor.value,
+      rainbow: state.effectRainbow,
+    };
+  };
+
+  const loadModeConfig = (mode) => {
+    const cfg = state.modeConfigs[mode];
+    if (cfg) {
+      if (cfg.primary) {
+        els.primaryColor.value = cfg.primary;
+        state.primary = hexToRgb(cfg.primary);
+        els.primaryHex.textContent = cfg.primary.toUpperCase();
+      }
+      if (cfg.secondary) {
+        els.secondaryColor.value = cfg.secondary;
+        state.secondary = hexToRgb(cfg.secondary);
+        els.secondaryHex.textContent = cfg.secondary.toUpperCase();
+      }
+      state.effectRainbow = Boolean(cfg.rainbow);
+      if (els.effectRainbowToggle) els.effectRainbowToggle.checked = state.effectRainbow;
+    } else {
+      state.effectRainbow = false;
+      if (els.effectRainbowToggle) els.effectRainbowToggle.checked = false;
+    }
+  };
+
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      saveCurrentModeConfig();
       document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.mode = btn.dataset.mode;
+      loadModeConfig(state.mode);
       els.paintTools.hidden = state.mode !== "custom";
-      els.syncTools.hidden = !(state.mode === "screen" || state.mode === "audio" || state.mode === "bass_pulse");
+      if (els.audioTools) els.audioTools.hidden = state.mode !== "audio";
+      if (els.gameTools) els.gameTools.hidden = state.mode !== "led_game";
+      els.syncTools.hidden = !(state.mode === "screen" || state.mode === "edge_ambilight" || state.mode === "audio" || state.mode === "bass_pulse");
+      scheduleSaveSettings();
     });
   });
+
+  if (els.effectRainbowToggle) {
+    els.effectRainbowToggle.addEventListener("change", (e) => {
+      state.effectRainbow = e.target.checked;
+      saveCurrentModeConfig();
+      scheduleSaveSettings();
+    });
+  }
+
+  if (els.audioStyleSelect) {
+    els.audioStyleSelect.addEventListener("change", (e) => {
+      state.audioStyle = e.target.value;
+      scheduleSaveSettings();
+    });
+  }
+  if (els.idleTimeoutSelect) {
+    els.idleTimeoutSelect.addEventListener("change", (e) => {
+      state.idleTimeoutSec = Number(e.target.value) || 0;
+      state.idleSec = 0;
+      state.idleFactor = 1.0;
+      scheduleSaveSettings();
+    });
+  }
+  if (els.volumeOverlayToggle) {
+    els.volumeOverlayToggle.addEventListener("change", (e) => {
+      state.volumeOverlayEnabled = e.target.checked;
+      scheduleSaveSettings();
+    });
+  }
+  if (els.hwHudToggle) {
+    els.hwHudToggle.addEventListener("change", (e) => {
+      state.hwHudEnabled = e.target.checked;
+      scheduleSaveSettings();
+    });
+  }
+  if (els.smartModToggle) {
+    els.smartModToggle.addEventListener("change", (e) => {
+      state.smartModEnabled = e.target.checked;
+      scheduleSaveSettings();
+    });
+  }
+  if (els.tactileWaveToggle) {
+    els.tactileWaveToggle.addEventListener("change", (e) => {
+      state.tactileWaveEnabled = e.target.checked;
+      scheduleSaveSettings();
+    });
+  }
+
+  // Keyboard LED Mini-Games (Reaction Test & Simon Says)
+  const GAME_POOL = state.keys.filter((k) => /^Key[A-Z]$/.test(k.id)).map((k) => k.id);
+  const spawnReactionTarget = () => {
+    state.gameTargetKey = null;
+    els.gameStatusText.textContent = "Wait for a green key...";
+    setTimeout(() => {
+      if (state.gameType !== "reaction" || state.mode !== "led_game") return;
+      state.gameTargetKey = GAME_POOL[Math.floor(Math.random() * GAME_POOL.length)];
+      state.gameTargetShownMs = performance.now();
+      els.gameStatusText.textContent = `PRESS ${state.gameTargetKey.replace("Key", "")} NOW!`;
+    }, 500 + Math.random() * 1100);
+  };
+
+  const playSimonSequence = () => {
+    state.simonShowing = true;
+    state.simonStep = 0;
+    els.gameStatusText.textContent = `Round ${state.simonSeq.length}: Watch the keys...`;
+    state.simonSeq.forEach((kId, idx) => {
+      setTimeout(() => { state.simonLitKey = kId; }, idx * 650);
+      setTimeout(() => { state.simonLitKey = null; }, idx * 650 + 420);
+    });
+    setTimeout(() => {
+      state.simonShowing = false;
+      els.gameStatusText.textContent = `Your turn! Repeat ${state.simonSeq.length} key(s).`;
+    }, state.simonSeq.length * 650 + 100);
+  };
+
+  const startReactionBtn = document.getElementById("startReactionBtn");
+  const startSimonBtn = document.getElementById("startSimonBtn");
+  const startSnakeBtn = document.getElementById("startSnakeBtn");
+
+  // Build 6-row grid for Snake game
+  state.snakeRows = [0, 1, 2, 3, 4, 5].map((r) =>
+    state.keys.filter((k) => k.row === r).sort((a, b) => a.x - b.x)
+  );
+
+  const spawnSnakeFood = () => {
+    const candidates = [];
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < state.snakeRows[r].length; c++) {
+        if (!state.snakeBody.some((s) => s.r === r && s.c === c)) {
+          candidates.push({ r, c });
+        }
+      }
+    }
+    state.snakeFood = candidates[Math.floor(Math.random() * candidates.length)] || { r: 2, c: 5 };
+  };
+
+  const stepSnake = () => {
+    if (state.mode !== "led_game" || state.gameType !== "snake" || state.snakeBody.length === 0) {
+      clearInterval(state.snakeTimer);
+      return;
+    }
+    state.snakeDir = state.snakeNextDir;
+    const head = state.snakeBody[0];
+    let nr = head.r + state.snakeDir.dr;
+    let nc = head.c + state.snakeDir.dc;
+
+    // Wrap or map closest X when moving vertically across staggered rows
+    if (nr < 0 || nr >= 6) {
+      // Wall hit
+      state.gameFlash = { r: 255, g: 30, b: 30, untilMs: performance.now() + 450 };
+      els.gameStatusText.textContent = `Game Over! Score: ${state.snakeScore} (Best: ${state.snakeBest}). Click Snake to play again.`;
+      state.snakeBody = [];
+      clearInterval(state.snakeTimer);
+      return;
+    }
+    if (state.snakeDir.dr !== 0) {
+      const curX = state.snakeRows[head.r][head.c].x;
+      let bestC = 0, bestD = 99;
+      state.snakeRows[nr].forEach((k, idx) => {
+        const d = Math.abs(k.x - curX);
+        if (d < bestD) { bestD = d; bestC = idx; }
+      });
+      nc = bestC;
+    }
+    if (nc < 0 || nc >= state.snakeRows[nr].length || state.snakeBody.some((s) => s.r === nr && s.c === nc)) {
+      state.gameFlash = { r: 255, g: 30, b: 30, untilMs: performance.now() + 450 };
+      els.gameStatusText.textContent = `Game Over! Score: ${state.snakeScore} (Best: ${state.snakeBest}). Click Snake to play again.`;
+      state.snakeBody = [];
+      clearInterval(state.snakeTimer);
+      return;
+    }
+
+    const newHead = { r: nr, c: nc };
+    state.snakeBody.unshift(newHead);
+    if (state.snakeFood && nr === state.snakeFood.r && nc === state.snakeFood.c) {
+      state.snakeScore++;
+      if (state.snakeScore > state.snakeBest) state.snakeBest = state.snakeScore;
+      els.gameStatusText.textContent = `Snake Score: ${state.snakeScore} (Best: ${state.snakeBest}) — Use Arrows or WASD!`;
+      spawnSnakeFood();
+    } else {
+      state.snakeBody.pop();
+    }
+  };
+
+  if (startReactionBtn) {
+    startReactionBtn.addEventListener("click", () => {
+      clearInterval(state.snakeTimer);
+      state.gameType = "reaction";
+      state.gameBestMs = null;
+      spawnReactionTarget();
+    });
+  }
+  if (startSimonBtn) {
+    startSimonBtn.addEventListener("click", () => {
+      clearInterval(state.snakeTimer);
+      state.gameType = "simon";
+      state.simonSeq = [GAME_POOL[Math.floor(Math.random() * GAME_POOL.length)]];
+      playSimonSequence();
+    });
+  }
+  if (startSnakeBtn) {
+    startSnakeBtn.addEventListener("click", () => {
+      clearInterval(state.snakeTimer);
+      state.gameType = "snake";
+      state.snakeScore = 0;
+      state.snakeBody = [{ r: 2, c: 4 }, { r: 2, c: 3 }, { r: 2, c: 2 }];
+      state.snakeDir = { dr: 0, dc: 1 };
+      state.snakeNextDir = { dr: 0, dc: 1 };
+      spawnSnakeFood();
+      els.gameStatusText.textContent = `Snake Score: 0 (Best: ${state.snakeBest}) — Use Arrows or WASD!`;
+      state.snakeTimer = setInterval(stepSnake, 300);
+    });
+  }
 
   const rgbToHex = (r, g, b) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
   window.randomizeEffectAndColors = () => {
@@ -1086,29 +2056,38 @@ function wireEvents() {
   els.primaryColor.addEventListener("input", (e) => {
     state.primary = hexToRgb(e.target.value);
     els.primaryHex.textContent = e.target.value.toUpperCase();
+    saveCurrentModeConfig();
+    scheduleSaveSettings();
   });
   els.secondaryColor.addEventListener("input", (e) => {
     state.secondary = hexToRgb(e.target.value);
     els.secondaryHex.textContent = e.target.value.toUpperCase();
+    saveCurrentModeConfig();
+    scheduleSaveSettings();
   });
   els.brightnessSlider.addEventListener("input", (e) => {
     state.brightness = Number(e.target.value) / 100;
     els.brightnessVal.textContent = `${e.target.value}%`;
+    scheduleSaveSettings();
   });
   els.speedSlider.addEventListener("input", (e) => {
     state.speed = Number(e.target.value) / 100;
     els.speedVal.textContent = `${e.target.value}%`;
+    scheduleSaveSettings();
   });
   els.sensitivitySlider.addEventListener("input", (e) => {
     state.sensitivity = Number(e.target.value) / 100;
     els.sensitivityVal.textContent = `${e.target.value}%`;
+    scheduleSaveSettings();
   });
 
   document.getElementById("fillAllBtn").addEventListener("click", () => {
     state.keys.forEach((k) => (state.customColors[k.id] = [...state.primary]));
+    scheduleSaveSettings();
   });
   document.getElementById("clearAllBtn").addEventListener("click", () => {
     state.customColors = {};
+    scheduleSaveSettings();
   });
 
   document.getElementById("saveProfileBtn").addEventListener("click", () => {
@@ -1144,34 +2123,102 @@ function wireEvents() {
   });
 
   els.connectBtn.addEventListener("click", connectKeyboard);
+  if (els.coolerModeSelect) {
+    els.coolerModeSelect.addEventListener("change", () => {
+      if (els.coolerModeSelect.value !== "sync") applyCoolerHardwareMode();
+    });
+  }
+  if (els.coolerFanColor) {
+    els.coolerFanColor.addEventListener("input", () => {
+      if (els.coolerFanHex) els.coolerFanHex.textContent = els.coolerFanColor.value.toUpperCase();
+      applyCoolerHardwareMode();
+    });
+  }
+  if (els.coolerRingColor) {
+    els.coolerRingColor.addEventListener("input", () => {
+      if (els.coolerRingHex) els.coolerRingHex.textContent = els.coolerRingColor.value.toUpperCase();
+      applyCoolerHardwareMode();
+    });
+  }
   els.applyHwBtn.addEventListener("click", applyHardwareMode);
   els.saveCustomHwBtn.addEventListener("click", saveCustomPerKeyToKeyboard);
-  const startSyncBtn = document.getElementById("startSyncBtn");
-  if (startSyncBtn) {
-    startSyncBtn.addEventListener("click", startLiveSync);
-    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-      startSyncBtn.hidden = false;
-      els.syncHint.textContent = "On GitHub Pages: click below and pick a Tab or Entire Screen with 'Share audio' enabled (or run start.bat locally for zero-popup sync).";
-    }
-  }
+  if (els.startSyncBtn) els.startSyncBtn.addEventListener("click", startLiveSync);
 
   els.liveStreamToggle.addEventListener("change", async (e) => {
-    if (!e.target.checked && state.hidDevice?.opened) {
+    scheduleSaveSettings();
+    if (!e.target.checked && (state.nativeHid || state.hidDevice?.opened)) {
       try {
         await sendPacketAndWait(buildPacket(CMD.CLOSE_TB_LIGHT, []));
         logHid("Exited live stream mode.", "ok");
-      } catch {}
+      } catch { }
     } else if (e.target.checked) {
       logHid("Streaming live studio effects to keyboard...", "ok");
     }
   });
 
   window.addEventListener("keydown", (e) => {
+    state.idleSec = 0;
+    if (state.mode === "led_game" && !state.listeningTarget) {
+      if (state.gameType === "reaction" && state.gameTargetKey) {
+        if (e.code === state.gameTargetKey) {
+          const ms = Math.round(performance.now() - state.gameTargetShownMs);
+          if (!state.gameBestMs || ms < state.gameBestMs) state.gameBestMs = ms;
+          state.gameFlash = { r: 255, g: 215, b: 0, untilMs: performance.now() + 200 };
+          els.gameStatusText.textContent = `Hit in ${ms} ms! (Best: ${state.gameBestMs} ms)`;
+          spawnReactionTarget();
+        } else {
+          state.gameFlash = { r: 255, g: 30, b: 30, untilMs: performance.now() + 200 };
+          els.gameStatusText.textContent = `Wrong key! Expected ${state.gameTargetKey.replace("Key", "")}`;
+        }
+      } else if (state.gameType === "simon" && !state.simonShowing && state.simonSeq.length > 0) {
+        if (e.code === state.simonSeq[state.simonStep]) {
+          state.simonLitKey = e.code;
+          setTimeout(() => { state.simonLitKey = null; }, 160);
+          state.simonStep++;
+          if (state.simonStep >= state.simonSeq.length) {
+            state.gameFlash = { r: 0, g: 255, b: 120, untilMs: performance.now() + 250 };
+            state.simonSeq.push(GAME_POOL[Math.floor(Math.random() * GAME_POOL.length)]);
+            setTimeout(playSimonSequence, 450);
+          }
+        } else {
+          const score = state.simonSeq.length - 1;
+          state.gameFlash = { r: 255, g: 30, b: 30, untilMs: performance.now() + 450 };
+          els.gameStatusText.textContent = `Game Over! Score: ${score} round(s). Click Simon Says to retry.`;
+          state.simonSeq = [];
+        }
+      } else if (state.gameType === "snake" && state.snakeBody.length > 0) {
+        const d = state.snakeDir;
+        if ((e.code === "ArrowUp" || e.code === "KeyW") && d.dr !== 1) {
+          e.preventDefault(); state.snakeNextDir = { dr: -1, dc: 0 };
+        } else if ((e.code === "ArrowDown" || e.code === "KeyS") && d.dr !== -1) {
+          e.preventDefault(); state.snakeNextDir = { dr: 1, dc: 0 };
+        } else if ((e.code === "ArrowLeft" || e.code === "KeyA") && d.dc !== 1) {
+          e.preventDefault(); state.snakeNextDir = { dr: 0, dc: -1 };
+        } else if ((e.code === "ArrowRight" || e.code === "KeyD") && d.dc !== -1) {
+          e.preventDefault(); state.snakeNextDir = { dr: 0, dc: 1 };
+        }
+      }
+    }
+    if (state.listeningTarget) {
+      e.preventDefault();
+      if (state.listeningTarget === "hotkey") {
+        state.gamepadHotkey = e.code;
+        logAnalog(`Toggle Hotkey set to ${e.code}`, "ok");
+      } else {
+        state.gamepadBindings[state.listeningTarget] = e.code;
+        logAnalog(`Bound ${state.listeningTarget} → ${e.code}`, "ok");
+      }
+      state.listeningTarget = null;
+      window.refreshGamepadBindingsUI();
+      syncGamepadConfig();
+      scheduleSaveSettings();
+      return;
+    }
     state.digitalHeld[e.code] = true;
     const key = state.keys.find((k) => k.id === e.code);
     if (!key) return;
     key.el.classList.add("pressed");
-    if (state.mode === "ripple") state.ripples.push({ x: key.x, y: key.y, t: performance.now() });
+    if (state.mode === "ripple" || state.mode === "shockwave") state.ripples.push({ x: key.x, y: key.y, t: performance.now() });
     if (state.mode === "flash" || state.mode === "reactive_rainbow") {
       state.keyFlashes[key.id] = performance.now();
       state.reactiveHues[key.id] = Math.random();
@@ -1240,9 +2287,7 @@ function wireEvents() {
     }
   };
 
-  const onAnalogInput = (ev) => {
-    if (ev.reportId !== 7) return;
-    const arr = new Uint8Array(ev.data.buffer);
+  const processAnalogBytes = (arr) => {
     if (arr.length > 2) {
       let chunk = [];
       for (let i = 0; i < arr.length; i++) {
@@ -1258,61 +2303,250 @@ function wireEvents() {
     }
   };
 
+  const onAnalogInput = (ev) => {
+    if (ev.reportId !== 7) return;
+    processAnalogBytes(new Uint8Array(ev.data.buffer));
+  };
+
+  let analogPollTimer = null;
   toggleAnalogBtn.addEventListener("click", async () => {
-    if (!state.hidDevice?.opened) return logAnalog("Connect your HIVE 75 HE first!", "warn");
+    if (!state.nativeHid && !state.hidDevice?.opened) return logAnalog("Connect your HIVE 75 HE first!", "warn");
     state.analogActive = !state.analogActive;
     try {
       if (state.analogActive) {
         prevAnalogKey = 255;
         prevAnalogLow6 = 4095;
-        state.hidDevice.addEventListener("inputreport", onAnalogInput);
-        await sendPacketAndWait(buildPacket(CMD.ANALOG_TEST, [0x01]));
+        if (!state.nativeHid && state.hidDevice) {
+          state.hidDevice.addEventListener("inputreport", onAnalogInput);
+          await sendPacketAndWait(buildPacket(CMD.ANALOG_TEST, [0x01]));
+        } else {
+          await fetch("/api/hid/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reportId: 6, data: Array.from(buildPacket(CMD.ANALOG_TEST, [0x01])), expectReply: false }),
+          });
+          clearInterval(analogPollTimer);
+          analogPollTimer = setInterval(async () => {
+            if (!state.analogActive) return;
+            try {
+              const r = await fetch("/api/hid/analog");
+              if (r.ok) {
+                const j = await r.json();
+                (j.packets || []).forEach((p) => processAnalogBytes(p));
+              }
+            } catch { }
+          }, 25);
+        }
         toggleAnalogBtn.textContent = "Stop Analog Test (0x36)";
-        logAnalog("0x36 Analog Travel active (listening on reportId=0x07)! Slowly press W/A/S/D/Space/Shift.", "ok");
+        logAnalog("0x36 Analog Travel active (listening on COL06 reportId=0x07)! Slowly press W/A/S/D/Space/Shift.", "ok");
       } else {
-        state.hidDevice.removeEventListener("inputreport", onAnalogInput);
-        await sendPacketAndWait(buildPacket(CMD.ANALOG_TEST, [0x00]));
+        clearInterval(analogPollTimer);
+        if (!state.nativeHid && state.hidDevice) {
+          state.hidDevice.removeEventListener("inputreport", onAnalogInput);
+          await sendPacketAndWait(buildPacket(CMD.ANALOG_TEST, [0x00]));
+        } else {
+          await fetch("/api/hid/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reportId: 6, data: Array.from(buildPacket(CMD.ANALOG_TEST, [0x00])), expectReply: false }),
+          });
+        }
         toggleAnalogBtn.textContent = "Start Analog Test (0x36)";
         logAnalog("Exited 0x36 Analog Simulation Test mode.", "ok");
       }
     } catch (err) {
       state.analogActive = false;
+      clearInterval(analogPollTimer);
       toggleAnalogBtn.textContent = "Start Analog Test (0x36)";
       logAnalog(`0x36 command error: ${err.message}`, "warn");
     }
   });
 
-  document.getElementById("deadzoneSlider").addEventListener("input", (e) => {
-    state.analogDeadzone = Number(e.target.value) / 100;
-    document.getElementById("deadzoneVal").textContent = `${e.target.value}%`;
+  const dzSlider = document.getElementById("deadzoneSlider");
+  const dzNum = document.getElementById("deadzoneNum");
+  const mtSlider = document.getElementById("maxTravelSlider");
+  const mtNum = document.getElementById("maxTravelNum");
+  const cvSlider = document.getElementById("curveSlider");
+  const cvNum = document.getElementById("curveNum");
+
+  const setDeadzone = (pct) => {
+    const v = Math.max(0, Math.min(50, Number(pct) || 0));
+    state.analogDeadzone = v / 100;
+    dzSlider.value = v;
+    dzNum.value = v;
+    syncGamepadConfig();
+    scheduleSaveSettings();
+  };
+  const setMaxTravel = (mm) => {
+    const v = Math.max(0.5, Math.min(4.0, Number(mm) || 3.6));
+    state.analogMaxMm = v;
+    mtSlider.value = Math.round(v * 10);
+    mtNum.value = v.toFixed(1);
+    syncGamepadConfig();
+    scheduleSaveSettings();
+  };
+  const setCurve = (c) => {
+    const v = Math.max(0.3, Math.min(3.0, Number(c) || 1.0));
+    state.analogCurve = v;
+    cvSlider.value = Math.round(v * 10);
+    cvNum.value = v.toFixed(1);
+    syncGamepadConfig();
+    scheduleSaveSettings();
+  };
+
+  dzSlider.addEventListener("input", (e) => setDeadzone(e.target.value));
+  dzNum.addEventListener("input", (e) => setDeadzone(e.target.value));
+  mtSlider.addEventListener("input", (e) => setMaxTravel(Number(e.target.value) / 10));
+  mtNum.addEventListener("input", (e) => setMaxTravel(e.target.value));
+  cvSlider.addEventListener("input", (e) => setCurve(Number(e.target.value) / 10));
+  cvNum.addEventListener("input", (e) => setCurve(e.target.value));
+
+  const toggleGamepadModeBtn = document.getElementById("toggleGamepadModeBtn");
+  const rebindHotkeyBtn = document.getElementById("rebindHotkeyBtn");
+  const vigemStatusEl = document.getElementById("vigemStatus");
+  const vigemDownloadLink = document.getElementById("vigemDownloadLink");
+
+  const shortKeyLabel = (code) => (code || "-").replace(/^Key/, "").replace(/^Digit/, "");
+
+  const syncGamepadConfig = () => {
+    fetch("/api/gamepad/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: state.gamepadEnabled,
+        hotkey: state.gamepadHotkey,
+        bindings: state.gamepadBindings,
+        deadzone: state.analogDeadzone,
+        maxTravelMm: state.analogMaxMm,
+        curve: state.analogCurve,
+      }),
+    }).catch(() => { });
+  };
+
+  window.refreshGamepadBindingsUI = () => {
+    document.querySelectorAll(".pad-btn").forEach((btn) => {
+      const name = btn.dataset.btn;
+      btn.classList.toggle("listening", state.listeningTarget === name);
+      const tag = btn.querySelector(".bind-tag");
+      if (tag) tag.textContent = shortKeyLabel(state.gamepadBindings[name]);
+    });
+    rebindHotkeyBtn.textContent = state.listeningTarget === "hotkey" ? "Press key..." : shortKeyLabel(state.gamepadHotkey);
+    toggleGamepadModeBtn.textContent = state.gamepadEnabled ? `Gamepad Mode: ON (${shortKeyLabel(state.gamepadHotkey)})` : `Gamepad Mode: OFF (${shortKeyLabel(state.gamepadHotkey)})`;
+    toggleGamepadModeBtn.classList.toggle("btn-accent", state.gamepadEnabled);
+    toggleGamepadModeBtn.classList.toggle("btn-primary", !state.gamepadEnabled);
+  };
+
+  document.querySelectorAll(".pad-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.listeningTarget = btn.dataset.btn;
+      window.refreshGamepadBindingsUI();
+      logAnalog(`Press any keyboard key to bind to ${btn.dataset.btn}...`);
+    });
   });
-  document.getElementById("maxTravelSlider").addEventListener("input", (e) => {
-    state.analogMaxMm = Number(e.target.value) / 10;
-    document.getElementById("maxTravelVal").textContent = `${state.analogMaxMm.toFixed(1)} mm`;
+
+  rebindHotkeyBtn.addEventListener("click", () => {
+    state.listeningTarget = "hotkey";
+    window.refreshGamepadBindingsUI();
+    logAnalog("Press any keyboard key to set as the global Gamepad Mode toggle hotkey...");
   });
+
+  toggleGamepadModeBtn.addEventListener("click", () => {
+    state.gamepadEnabled = !state.gamepadEnabled;
+    window.refreshGamepadBindingsUI();
+    syncGamepadConfig();
+    logAnalog(state.gamepadEnabled ? "Gamepad Mode ON!" : "Gamepad Mode OFF (Normal Keyboard).", "ok");
+  });
+
+  document.getElementById("presetRacingBtn").addEventListener("click", () => {
+    state.gamepadBindings = {
+      ...state.gamepadBindings,
+      LS_UP: "KeyW", LS_DOWN: "KeyS", LS_LEFT: "KeyA", LS_RIGHT: "KeyD",
+      RT: "KeyW", LT: "KeyS", A: "Space", B: "KeyE", X: "KeyQ", Y: "KeyR",
+      LB: "KeyZ", RB: "KeyC",
+    };
+    window.refreshGamepadBindingsUI();
+    syncGamepadConfig();
+    scheduleSaveSettings();
+    logAnalog("Loaded Racing preset.", "ok");
+  });
+
+  document.getElementById("presetActionBtn").addEventListener("click", () => {
+    state.gamepadBindings = {
+      ...state.gamepadBindings,
+      LS_UP: "KeyW", LS_DOWN: "KeyS", LS_LEFT: "KeyA", LS_RIGHT: "KeyD",
+      A: "Space", B: "KeyC", X: "KeyF", Y: "Digit1",
+      LB: "Tab", RB: "KeyE", LT: "KeyQ", RT: "KeyR", L3: "ShiftLeft",
+    };
+    window.refreshGamepadBindingsUI();
+    syncGamepadConfig();
+    scheduleSaveSettings();
+    logAnalog("Loaded Action / RPG preset.", "ok");
+  });
+
+  document.getElementById("resetGamepadBtn").addEventListener("click", () => {
+    state.gamepadBindings = {
+      LT: "KeyQ", LB: "Tab", RT: "KeyE", RB: "KeyR",
+      Back: "Backspace", Start: "Enter",
+      LS_UP: "KeyW", LS_DOWN: "KeyS", LS_LEFT: "KeyA", LS_RIGHT: "KeyD", L3: "ShiftLeft",
+      DPAD_UP: "ArrowUp", DPAD_DOWN: "ArrowDown", DPAD_LEFT: "ArrowLeft", DPAD_RIGHT: "ArrowRight",
+      RS_UP: "KeyI", RS_DOWN: "KeyK", RS_LEFT: "KeyJ", RS_RIGHT: "KeyL", R3: "KeyM",
+      Y: "Digit1", X: "KeyF", B: "KeyC", A: "Space",
+    };
+    window.refreshGamepadBindingsUI();
+    syncGamepadConfig();
+    scheduleSaveSettings();
+    logAnalog("Reset gamepad bindings to default.", "ok");
+  });
+
+  window.refreshGamepadBindingsUI();
+  syncGamepadConfig();
+
+  setInterval(async () => {
+    if (document.getElementById("tabGamepad").hidden && !state.gamepadEnabled) return;
+    try {
+      const r = await fetch("/api/gamepad/status");
+      if (r.ok) {
+        const s = await r.json();
+        if (s.enabled !== state.gamepadEnabled) {
+          state.gamepadEnabled = s.enabled;
+          window.refreshGamepadBindingsUI();
+        }
+        if (s.travel && state.gamepadEnabled) {
+          state.analogTravel = s.travel;
+        }
+        if (s.vigemInstalled) {
+          vigemStatusEl.textContent = "ViGEmBus Driver: INSTALLED (Xbox 360 Controller Active)";
+          vigemStatusEl.style.color = "#22c55e";
+          vigemDownloadLink.style.display = "none";
+        } else {
+          vigemStatusEl.textContent = "ViGEmBus Driver not installed yet — install once so PC games detect the virtual Xbox 360 controller.";
+          vigemStatusEl.style.color = "#f59e0b";
+          vigemDownloadLink.style.display = "inline-block";
+        }
+      }
+    } catch { }
+  }, 100);
 
   setInterval(() => {
     if (document.getElementById("tabGamepad").hidden) return;
-    const val = (code) => {
-      const t = state.analogActive ? (state.analogTravel[code] || 0) : (state.digitalHeld[code] ? 1 : 0);
-      return t <= state.analogDeadzone ? 0 : Math.min(1, (t - state.analogDeadzone) / (1 - state.analogDeadzone));
+    const valByCode = (code) => {
+      if (!code) return 0;
+      const useAnalog = state.analogActive || state.gamepadEnabled;
+      const raw = useAnalog ? (state.analogTravel[code] ?? (state.digitalHeld[code] ? 1 : 0)) : (state.digitalHeld[code] ? 1 : 0);
+      const scaled = Math.min(1, (raw * 4.0) / Math.max(0.5, state.analogMaxMm));
+      return scaled <= state.analogDeadzone ? 0 : Math.min(1, (scaled - state.analogDeadzone) / (1 - state.analogDeadzone));
     };
-    const w = val("KeyW"), s = val("KeyS"), a = val("KeyA"), d = val("KeyD");
-    const lt = Math.max(val("KeyQ"), val("ShiftLeft"));
-    const rt = Math.max(val("KeyE"), val("Space"));
+    const b = state.gamepadBindings;
+    const w = valByCode(b.LS_UP), s = valByCode(b.LS_DOWN), a = valByCode(b.LS_LEFT), d = valByCode(b.LS_RIGHT);
     const x = Math.max(-1, Math.min(1, d - a));
     const y = Math.max(-1, Math.min(1, w - s));
     document.getElementById("stickDot").style.left = `${50 + x * 42}%`;
     document.getElementById("stickDot").style.top = `${50 - y * 42}%`;
     document.getElementById("stickReadout").textContent = `X: ${x.toFixed(2)} · Y: ${y.toFixed(2)}`;
-    document.getElementById("ltBar").style.width = `${Math.round(lt * 100)}%`;
-    document.getElementById("rtBar").style.width = `${Math.round(rt * 100)}%`;
-    document.getElementById("ltVal").textContent = `${Math.round(lt * 100)}%`;
-    document.getElementById("rtVal").textContent = `${Math.round(rt * 100)}%`;
-    document.getElementById("wBar").style.width = `${Math.round(w * 100)}%`;
-    document.getElementById("aBar").style.width = `${Math.round(a * 100)}%`;
-    document.getElementById("sBar").style.width = `${Math.round(s * 100)}%`;
-    document.getElementById("dBar").style.width = `${Math.round(d * 100)}%`;
+    document.querySelectorAll(".pad-btn").forEach((btn) => {
+      const code = b[btn.dataset.btn];
+      btn.classList.toggle("active-press", Boolean(code && valByCode(code) > 0.1));
+    });
   }, 33);
 
   if ("hid" in navigator) {
@@ -1330,15 +2564,14 @@ function wireEvents() {
       }
     });
   }
-  // Sync studio changes to Native Windows background thread
-  ["modeGrid", "primaryColor", "secondaryColor", "brightnessSlider", "speedSlider", "sensitivitySlider", "liveStreamToggle", "randomizeBtn", "autoDjBtn", "fillAllBtn", "clearAllBtn"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener(el.tagName === "INPUT" ? "input" : "click", () => setTimeout(syncNativeState, 20));
-  });
-  els.liveStreamToggle.addEventListener("change", () => setTimeout(syncNativeState, 20));
 }
 
 buildKeyboard();
+fitKeyboardToFrame();
+window.addEventListener("resize", fitKeyboardToFrame);
 wireEvents();
+loadSavedSettings();
 autoReconnect();
+initCooler();
+checkGithubUpdate();
 requestAnimationFrame(renderLoop);

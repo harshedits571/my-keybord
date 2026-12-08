@@ -1,86 +1,198 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HIVE 75 HE — RGB Studio</title>
+  <title>Hive 75 HE — Studio</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
+
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot" id="statusDot"></span>
-        <div>
-          <h1>HIVE 75 HE <span class="tag">RGB STUDIO</span></h1>
-          <p class="sub" id="deviceSubtitle">VID 0x28E9 · PID 0x3201 · HID 0xFF87:0x0020 (Report ID 0x06)</p>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>Hive 75 HE</h1>
+            <span class="device-meta" id="deviceSubtitle">28E9:3201 · HID FF87:0020</span>
+          </div>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <div class="nav-tabs">
-          <button class="tab-btn active" data-tab="rgb">RGB Studio</button>
-          <button class="tab-btn" data-tab="gamepad">Gamepad Sim (Beta)</button>
+        <button id="updateBtn" class="btn btn-sm" style="background:rgba(48,196,141,0.16);border-color:#30c48d;color:#6ee7b7;" hidden>Update Available</button>
+        <div class="nav-tabs" role="tablist">
+          <button class="tab-btn active" data-tab="rgb">Lighting</button>
+          <button class="tab-btn" data-tab="gamepad">Gamepad</button>
         </div>
-        <button id="connectBtn" class="btn btn-primary">Connect Keyboard (WebHID)</button>
+        <button id="connectBtn" class="btn btn-primary">Connect</button>
       </div>
     </header>
 
     <main class="workspace" id="tabRgb">
+      <!-- Left: Effects Library -->
       <aside class="panel controls-panel">
         <section class="control-group">
-          <h2>Studio Effect Mode</h2>
+          <div class="group-head">
+            <h2>Effects</h2>
+            <div class="head-actions">
+              <button id="randomizeBtn" class="btn btn-xs">Random</button>
+              <button id="autoDjBtn" class="btn btn-xs">Auto-DJ: OFF</button>
+            </div>
+          </div>
           <div class="mode-grid" id="modeGrid">
-            <button class="mode-btn active" data-mode="wave">Rainbow Wave</button>
-            <button class="mode-btn" data-mode="static">Static Solid</button>
+            <button class="mode-btn active" data-mode="wave">Wave</button>
+            <button class="mode-btn" data-mode="static">Static</button>
             <button class="mode-btn" data-mode="breathing">Breathing</button>
-            <button class="mode-btn" data-mode="spectrum">Spectrum Cycle</button>
+            <button class="mode-btn" data-mode="spectrum">Spectrum</button>
             <button class="mode-btn" data-mode="ripple">Key Ripple</button>
-            <button class="mode-btn" data-mode="fire">Fire / Ember</button>
-            <button class="mode-btn" data-mode="matrix">Matrix Rain</button>
+            <button class="mode-btn" data-mode="fire">Fire</button>
+            <button class="mode-btn" data-mode="matrix">Matrix</button>
             <button class="mode-btn" data-mode="twinkle">Starlight</button>
-            <button class="mode-btn" data-mode="aurora">Aurora Plasma</button>
-            <button class="mode-btn" data-mode="scanner">Scanner Sweep</button>
-            <button class="mode-btn" data-mode="flash">Typing Flash</button>
-            <button class="mode-btn" data-mode="chaos">Random Chaos</button>
-            <button class="mode-btn" data-mode="disco">Disco Neon</button>
+            <button class="mode-btn" data-mode="aurora">Aurora</button>
+            <button class="mode-btn" data-mode="scanner">Scanner</button>
+            <button class="mode-btn" data-mode="flash">Key Flash</button>
+            <button class="mode-btn" data-mode="chaos">Chaos</button>
+            <button class="mode-btn" data-mode="disco">Disco</button>
             <button class="mode-btn" data-mode="cyberpunk">Cyberpunk</button>
-            <button class="mode-btn" data-mode="lava">Lava Blobs</button>
-            <button class="mode-btn" data-mode="sunset">Sunset Glide</button>
-            <button class="mode-btn" data-mode="ocean">Ocean Tide</button>
+            <button class="mode-btn" data-mode="lava">Lava</button>
+            <button class="mode-btn" data-mode="sunset">Sunset</button>
+            <button class="mode-btn" data-mode="ocean">Ocean</button>
             <button class="mode-btn" data-mode="neon_dual">Neon Dual</button>
-            <button class="mode-btn" data-mode="meteor">Meteor Shower</button>
+            <button class="mode-btn" data-mode="meteor">Meteor</button>
             <button class="mode-btn" data-mode="helix">DNA Helix</button>
-            <button class="mode-btn" data-mode="vortex">RGB Vortex</button>
+            <button class="mode-btn" data-mode="vortex">Vortex</button>
             <button class="mode-btn" data-mode="reactive_rainbow">Random Key</button>
-            <button class="mode-btn" data-mode="custom">Per-Key Paint</button>
+            <button class="mode-btn" data-mode="custom">Per-Key</button>
             <button class="mode-btn" data-mode="screen">Screen Sync</button>
+            <button class="mode-btn" data-mode="edge_ambilight">Ambilight</button>
             <button class="mode-btn" data-mode="audio">Audio Bars</button>
             <button class="mode-btn" data-mode="bass_pulse">Bass Pulse</button>
-          </div>
-          <div class="btn-row" style="margin-top:10px;">
-            <button id="randomizeBtn" class="btn btn-accent btn-sm">Randomize FX</button>
-            <button id="autoDjBtn" class="btn btn-sm">Auto-DJ: OFF</button>
+            <button class="mode-btn" data-mode="shockwave">Shockwave</button>
+            <button class="mode-btn" data-mode="rain_thunder">Rain &amp; Thunder</button>
+            <button class="mode-btn" data-mode="led_game">LED Games</button>
           </div>
         </section>
 
+        <section class="control-group" id="gameTools" hidden>
+          <h2>Keyboard games</h2>
+          <div class="btn-row">
+            <button id="startReactionBtn" class="btn btn-primary btn-sm">Reaction</button>
+            <button id="startSimonBtn" class="btn btn-sm">Simon</button>
+            <button id="startSnakeBtn" class="btn btn-sm">Snake</button>
+          </div>
+          <p class="hint" id="gameStatusText">Pick a game and play on the physical keys</p>
+        </section>
+
+        <section class="control-group" id="audioTools" hidden>
+          <h2>Audio visualizer</h2>
+          <label class="field">
+            <select id="audioStyleSelect" class="full-select">
+              <option value="center_rainbow">1. Center Wave (Rainbow)</option>
+              <option value="center_custom">2. Center Wave (Primary → Secondary)</option>
+              <option value="vu_ltr">3. Left-to-Right VU Meter</option>
+              <option value="vu_rtl">4. Right-to-Left VU Meter</option>
+              <option value="vu_dual">5. Dual-Side Clapping VU</option>
+              <option value="eq_bars">6. Vertical Equalizer (Rainbow)</option>
+              <option value="eq_fire">7. Vertical Equalizer (Fire Heat)</option>
+              <option value="eq_top_down">8. Top-Down Hanging EQ</option>
+              <option value="vu_top_down">9. Top-to-Bottom VU Meter</option>
+              <option value="vu_bot_up">10. Bottom-to-Top VU Meter</option>
+              <option value="vu_vert_split">11. Center-Out Vertical VU</option>
+              <option value="vu_diag_ltr">12. Diagonal Sweep VU (TL → BR)</option>
+              <option value="vu_diag_rtl">13. Diagonal Sweep VU (TR → BL)</option>
+              <option value="vu_cross">14. 4-Edge Inward Clap VU</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="control-group" id="syncTools" hidden>
+          <h2>Sync source</h2>
+          <p class="hint" id="syncHint">Windows system audio and screen capture active</p>
+        </section>
+      </aside>
+
+      <!-- Center: Hardware Preview & Bridge -->
+      <section class="stage">
+        <div class="keyboard-frame">
+          <div class="keyboard-chassis" id="keyboardGrid" aria-label="Kreo Hive 75 HE Keyboard Layout"></div>
+          <div class="cooler-preview-card" id="coolerPreview" title="AMD Wraith Prism Live RGB">
+            <svg viewBox="0 0 140 140" class="cooler-svg" aria-label="AMD Wraith Prism Preview">
+              <rect x="6" y="6" width="128" height="128" rx="18" fill="#101216" stroke="#2a2f3a" stroke-width="2" />
+              <circle cx="70" cy="70" r="46" fill="#171a21" stroke="#262b35" stroke-width="2" />
+              <g id="coolerFanGroup">
+                <circle id="coolerFanGlow" cx="70" cy="70" r="35" fill="rgba(0, 229, 255, 0.28)" />
+                <path d="M70 70 C62 52, 74 40, 86 44 C78 55, 76 62, 70 70 Z" fill="#1d222c" opacity="0.85" />
+                <path d="M70 70 C88 62, 100 74, 96 86 C85 78, 78 76, 70 70 Z" fill="#1d222c" opacity="0.85" />
+                <path d="M70 70 C78 88, 66 100, 54 96 C62 85, 64 78, 70 70 Z" fill="#1d222c" opacity="0.85" />
+                <path d="M70 70 C52 78, 40 66, 44 54 C55 62, 62 64, 70 70 Z" fill="#1d222c" opacity="0.85" />
+                <circle cx="70" cy="70" r="11" fill="#14171d" stroke="#303744" stroke-width="1.5" />
+                <text x="70" y="73" text-anchor="middle" font-size="7" font-weight="700" fill="#9ca3af">AMD</text>
+              </g>
+              <g id="coolerRingLeds"></g>
+              <rect id="coolerLogoGlow" x="14" y="14" width="22" height="8" rx="3" fill="#00e5ff" />
+            </svg>
+            <div class="cooler-preview-label">Wraith Prism</div>
+          </div>
+        </div>
+
+        <div class="panel hid-panel">
+          <div class="hid-header">
+            <div class="hid-title-block">
+              <h2>Device output</h2>
+              <span class="badge" id="hidBadge">Disconnected</span>
+            </div>
+            <div class="hid-controls">
+              <label class="toggle">
+                <input type="checkbox" id="liveStreamToggle" checked />
+                <span>Live stream</span>
+              </label>
+              <div class="divider-v"></div>
+              <label class="field-inline">
+                <span>Onboard</span>
+                <select id="hwModeSelect"></select>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="hwRainbowToggle" checked />
+                <span>Rainbow</span>
+              </label>
+              <button id="applyHwBtn" class="btn btn-sm">Apply onboard</button>
+              <button id="saveCustomHwBtn" class="btn btn-sm">Save per-key</button>
+            </div>
+          </div>
+
+          <div class="hid-log" id="hidLog">
+            <div class="log-line muted">Ready. Connect your Hive 75 HE to stream effects or save onboard profiles.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Parameters & Smart Features -->
+      <aside class="panel controls-panel params-panel">
         <section class="control-group">
           <h2>Parameters</h2>
-          <label class="field">
-            <span>Primary Color</span>
-            <div class="color-row">
-              <input type="color" id="primaryColor" value="#00e5ff" />
-              <code id="primaryHex">#00E5FF</code>
-            </div>
+          <label class="toggle row-toggle">
+            <input type="checkbox" id="effectRainbowToggle" />
+            <span>Rainbow for this effect</span>
           </label>
-
-          <label class="field">
-            <span>Secondary Color</span>
-            <div class="color-row">
-              <input type="color" id="secondaryColor" value="#ff5722" />
-              <code id="secondaryHex">#FF5722</code>
-            </div>
-          </label>
+          <div class="color-pair">
+            <label class="field">
+              <span>Primary</span>
+              <div class="color-row">
+                <input type="color" id="primaryColor" value="#00e5ff" />
+                <code id="primaryHex">#00E5FF</code>
+              </div>
+            </label>
+            <label class="field">
+              <span>Secondary</span>
+              <div class="color-row">
+                <input type="color" id="secondaryColor" value="#ff5722" />
+                <code id="secondaryHex">#FF5722</code>
+              </div>
+            </label>
+          </div>
 
           <label class="field">
             <span>Brightness <strong id="brightnessVal">100%</strong></span>
@@ -93,141 +205,277 @@
           </label>
 
           <label class="field">
-            <span>Audio Wave Size <strong id="sensitivityVal">100%</strong></span>
+            <span>Audio wave size <strong id="sensitivityVal">100%</strong></span>
             <input type="range" id="sensitivitySlider" min="25" max="200" value="100" />
           </label>
         </section>
 
         <section class="control-group" id="paintTools" hidden>
-          <h2>Per-Key Paint Tools</h2>
+          <h2>Per-key paint</h2>
           <div class="btn-row">
-            <button id="fillAllBtn" class="btn btn-sm">Fill All</button>
-            <button id="clearAllBtn" class="btn btn-sm">Clear All</button>
+            <button id="fillAllBtn" class="btn btn-sm">Fill all</button>
+            <button id="clearAllBtn" class="btn btn-sm">Clear all</button>
           </div>
-          <p class="hint">Click or drag across any key on the keyboard to paint it with the Primary Color.</p>
-        </section>
-
-        <section class="control-group" id="syncTools" hidden>
-          <h2>Live Sync Source</h2>
-          <p class="hint" id="syncHint">Automatic Windows System Audio &amp; Screen Sync active (no popup needed, works in background).</p>
+          <p class="hint">Click or drag across keys to paint</p>
         </section>
 
         <section class="control-group">
-          <h2>Profiles</h2>
+          <h2>Smart features</h2>
+          <label class="field">
+            <span>Auto idle-off</span>
+            <select id="idleTimeoutSelect" class="full-select">
+              <option value="0">Off</option>
+              <option value="15">15 seconds</option>
+              <option value="60">1 minute</option>
+              <option value="120">2 minutes</option>
+              <option value="300">5 minutes</option>
+              <option value="600">10 minutes</option>
+            </select>
+          </label>
+          <div class="toggle-stack">
+            <label class="toggle">
+              <input type="checkbox" id="volumeOverlayToggle" checked />
+              <span>Volume knob bar</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="hwHudToggle" />
+              <span>6-row PC telemetry</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="smartModToggle" checked />
+              <span>Caps &amp; shortcut glow</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="tactileWaveToggle" checked />
+              <span>Copy / paste / shot wave</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <div class="group-head">
+            <h2>Cooler RGB</h2>
+            <span class="badge" id="coolerBadge">Checking...</span>
+          </div>
+          <label class="field">
+            <span>Wraith Prism mode</span>
+            <select id="coolerModeSelect" class="full-select">
+              <option value="sync">Sync with Keyboard</option>
+              <option value="static">Static Solid</option>
+              <option value="rainbow">Rainbow Ring</option>
+              <option value="cycle">Color Cycle</option>
+              <option value="breathing">Breathing</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <div class="color-row" id="coolerColorsRow">
+            <label class="color-chip">
+              <span>Fan / Logo</span>
+              <div class="swatch-box">
+                <input type="color" id="coolerFanColor" value="#00e5ff" />
+                <code id="coolerFanHex">#00E5FF</code>
+              </div>
+            </label>
+            <label class="color-chip">
+              <span>Ring</span>
+              <div class="swatch-box">
+                <input type="color" id="coolerRingColor" value="#ff5722" />
+                <code id="coolerRingHex">#FF5722</code>
+              </div>
+            </label>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>Presets</h2>
           <div class="btn-row">
-            <button id="saveProfileBtn" class="btn btn-sm">Save Preset</button>
-            <button id="loadProfileBtn" class="btn btn-sm">Load Preset</button>
+            <button id="saveProfileBtn" class="btn btn-sm">Save</button>
+            <button id="loadProfileBtn" class="btn btn-sm">Load</button>
           </div>
         </section>
       </aside>
-
-      <section class="stage">
-        <div class="keyboard-frame">
-          <div class="keyboard-chassis" id="keyboardGrid" aria-label="Kreo Hive 75 HE Keyboard Layout"></div>
-        </div>
-
-        <div class="panel hid-panel">
-          <div class="hid-header">
-            <div>
-              <h2>Hardware HID Bridge <span class="badge" id="hidBadge">Disconnected</span></h2>
-              <p class="hint">Kreo Hive 75 HE native protocol · Built-in modes + real-time per-key streaming</p>
-            </div>
-            <div class="hid-controls">
-              <label class="toggle">
-                <input type="checkbox" id="liveStreamToggle" />
-                <span>Stream Live Effects</span>
-              </label>
-              <label class="field-inline">
-                <span>Built-in Mode</span>
-                <select id="hwModeSelect"></select>
-              </label>
-              <label class="toggle">
-                <input type="checkbox" id="hwRainbowToggle" checked />
-                <span>Rainbow</span>
-              </label>
-              <button id="applyHwBtn" class="btn btn-primary btn-sm">Apply Built-in Mode</button>
-              <button id="saveCustomHwBtn" class="btn btn-sm">Save Per-Key to KB</button>
-            </div>
-          </div>
-
-          <div class="hid-log" id="hidLog">
-            <div class="log-line muted">Open http://localhost:8787 in Chrome/Edge and click "Connect Keyboard (WebHID)". Note: close the official Kreo tab if both try to talk to the keyboard simultaneously.</div>
-          </div>
-        </div>
-      </section>
     </main>
 
-    <!-- Gamepad Simulation (Beta) Tab -->
+    <!-- Gamepad Simulation Tab -->
     <main class="workspace gamepad-workspace" id="tabGamepad" hidden>
       <aside class="panel controls-panel">
         <section class="control-group">
-          <h2>Hall Effect Analog Bridge</h2>
-          <p class="hint">Tests real-time magnetic switch travel (cmd <code>0x36</code>) on your HIVE 75 HE and maps <code>WASD</code> + triggers to a virtual analog controller.</p>
-          <div class="btn-row" style="margin-top:12px;">
-            <button id="toggleAnalogBtn" class="btn btn-primary btn-sm">Start Analog Test (0x36)</button>
+          <h2>Controller mode</h2>
+          <p class="hint">Select any button on the diagram, then press a key to bind it</p>
+          <div class="btn-row">
+            <button id="toggleGamepadModeBtn" class="btn btn-primary btn-sm">Gamepad Mode: OFF</button>
+          </div>
+          <div class="map-row">
+            <span>Toggle hotkey</span>
+            <button id="rebindHotkeyBtn" class="btn btn-xs">F9</button>
+          </div>
+          <div class="btn-row">
+            <button id="toggleAnalogBtn" class="btn btn-sm">Start Analog Test (0x36)</button>
           </div>
         </section>
 
         <section class="control-group">
-          <h2>Stick &amp; Trigger Mapping</h2>
-          <div class="mapping-list">
-            <div class="map-row"><span>Left Stick Y+</span><code>W</code></div>
-            <div class="map-row"><span>Left Stick Y-</span><code>S</code></div>
-            <div class="map-row"><span>Left Stick X-</span><code>A</code></div>
-            <div class="map-row"><span>Left Stick X+</span><code>D</code></div>
-            <div class="map-row"><span>Left Trigger (LT)</span><code>Q / LShift</code></div>
-            <div class="map-row"><span>Right Trigger (RT)</span><code>E / Space</code></div>
+          <div class="group-head">
+            <h2>Cooler RGB</h2>
+            <span class="badge" id="coolerBadge">Checking...</span>
+          </div>
+          <label class="field">
+            <span>Wraith Prism mode</span>
+            <select id="coolerModeSelect" class="full-select">
+              <option value="sync">Sync with Keyboard</option>
+              <option value="static">Static Solid</option>
+              <option value="rainbow">Rainbow Ring</option>
+              <option value="cycle">Color Cycle</option>
+              <option value="breathing">Breathing</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <div class="color-row" id="coolerColorsRow">
+            <label class="color-chip">
+              <span>Fan / Logo</span>
+              <div class="swatch-box">
+                <input type="color" id="coolerFanColor" value="#00e5ff" />
+                <code id="coolerFanHex">#00E5FF</code>
+              </div>
+            </label>
+            <label class="color-chip">
+              <span>Ring</span>
+              <div class="swatch-box">
+                <input type="color" id="coolerRingColor" value="#ff5722" />
+                <code id="coolerRingHex">#FF5722</code>
+              </div>
+            </label>
           </div>
         </section>
 
         <section class="control-group">
-          <h2>Tuning</h2>
+          <h2>Presets</h2>
+          <div class="btn-row">
+            <button id="presetRacingBtn" class="btn btn-sm">Racing</button>
+            <button id="presetActionBtn" class="btn btn-sm">Action</button>
+            <button id="resetGamepadBtn" class="btn btn-sm">Reset</button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h2>Analog tuning</h2>
           <label class="field">
-            <span>Deadzone <strong id="deadzoneVal">10%</strong></span>
-            <input type="range" id="deadzoneSlider" min="0" max="40" value="10" />
+            <span>Deadzone (%) <input type="number" id="deadzoneNum" class="num-input" min="0" max="50" step="1"
+                value="10" /></span>
+            <input type="range" id="deadzoneSlider" min="0" max="50" value="10" />
           </label>
           <label class="field">
-            <span>Max Travel (Full Tilt) <strong id="maxTravelVal">3.6 mm</strong></span>
-            <input type="range" id="maxTravelSlider" min="10" max="40" value="36" />
+            <span>Max travel (mm) <input type="number" id="maxTravelNum" class="num-input" min="0.5" max="4.0"
+                step="0.1" value="3.6" /></span>
+            <input type="range" id="maxTravelSlider" min="5" max="40" value="36" />
           </label>
+          <label class="field">
+            <span>Response curve <input type="number" id="curveNum" class="num-input" min="0.3" max="3.0" step="0.1"
+                value="1.0" /></span>
+            <input type="range" id="curveSlider" min="3" max="30" value="10" />
+          </label>
+        </section>
+
+        <section class="control-group">
+          <h2>Driver status</h2>
+          <p class="hint" id="vigemStatus">Checking ViGEmBus driver...</p>
+          <a id="vigemDownloadLink" href="https://github.com/nefarius/ViGEmBus/releases" target="_blank"
+            rel="noreferrer" class="btn btn-sm" style="display:inline-block;margin-top:8px;text-decoration:none;">Get
+            ViGEmBus driver</a>
         </section>
       </aside>
 
       <section class="stage">
         <div class="panel gamepad-stage">
-          <div class="gamepad-visuals">
-            <div class="stick-box">
-              <h3>Left Analog Stick (WASD)</h3>
-              <div class="stick-pad" id="stickPad">
-                <div class="stick-crosshair"></div>
-                <div class="stick-dot" id="stickDot"></div>
+          <div class="pad-diagram">
+            <div class="pad-shoulders">
+              <div class="shoulder-group">
+                <button class="pad-btn wide" data-btn="LT">LT <span class="bind-tag" data-bind="LT">Q</span></button>
+                <button class="pad-btn wide" data-btn="LB">LB <span class="bind-tag" data-bind="LB">Tab</span></button>
               </div>
-              <p class="mono-readout" id="stickReadout">X: 0.00 · Y: 0.00</p>
+              <div class="pad-center-top">
+                <button class="pad-btn" data-btn="Back">Back <span class="bind-tag"
+                    data-bind="Back">Backspace</span></button>
+                <button class="pad-btn" data-btn="Start">Start <span class="bind-tag"
+                    data-bind="Start">Enter</span></button>
+              </div>
+              <div class="shoulder-group">
+                <button class="pad-btn wide" data-btn="RT">RT <span class="bind-tag" data-bind="RT">E</span></button>
+                <button class="pad-btn wide" data-btn="RB">RB <span class="bind-tag" data-bind="RB">R</span></button>
+              </div>
             </div>
 
-            <div class="triggers-box">
-              <h3>Analog Triggers &amp; Travel</h3>
-              <div class="trigger-meter">
-                <span>LT (Q / LShift)</span>
-                <div class="bar-track"><div class="bar-fill" id="ltBar"></div></div>
-                <code id="ltVal">0%</code>
+            <div class="pad-body">
+              <div class="pad-cluster">
+                <h3>Left stick</h3>
+                <div class="stick-pad" id="stickPad">
+                  <div class="stick-crosshair"></div>
+                  <div class="stick-dot" id="stickDot"></div>
+                </div>
+                <p class="mono-readout" id="stickReadout">X: 0.00 · Y: 0.00</p>
+                <div class="dir-grid">
+                  <span></span><button class="pad-btn" data-btn="LS_UP">↑ <span class="bind-tag"
+                      data-bind="LS_UP">W</span></button><span></span>
+                  <button class="pad-btn" data-btn="LS_LEFT">← <span class="bind-tag"
+                      data-bind="LS_LEFT">A</span></button>
+                  <button class="pad-btn" data-btn="L3">L3 <span class="bind-tag"
+                      data-bind="L3">ShiftLeft</span></button>
+                  <button class="pad-btn" data-btn="LS_RIGHT">→ <span class="bind-tag"
+                      data-bind="LS_RIGHT">D</span></button>
+                  <span></span><button class="pad-btn" data-btn="LS_DOWN">↓ <span class="bind-tag"
+                      data-bind="LS_DOWN">S</span></button><span></span>
+                </div>
               </div>
-              <div class="trigger-meter">
-                <span>RT (E / Space)</span>
-                <div class="bar-track"><div class="bar-fill" id="rtBar"></div></div>
-                <code id="rtVal">0%</code>
+
+              <div class="pad-cluster">
+                <h3>D-pad</h3>
+                <div class="dir-grid">
+                  <span></span><button class="pad-btn" data-btn="DPAD_UP">▲ <span class="bind-tag"
+                      data-bind="DPAD_UP">ArrowUp</span></button><span></span>
+                  <button class="pad-btn" data-btn="DPAD_LEFT">◀ <span class="bind-tag"
+                      data-bind="DPAD_LEFT">ArrowLeft</span></button>
+                  <span class="dpad-hub"></span>
+                  <button class="pad-btn" data-btn="DPAD_RIGHT">▶ <span class="bind-tag"
+                      data-bind="DPAD_RIGHT">ArrowRight</span></button>
+                  <span></span><button class="pad-btn" data-btn="DPAD_DOWN">▼ <span class="bind-tag"
+                      data-bind="DPAD_DOWN">ArrowDown</span></button><span></span>
+                </div>
               </div>
-              <div class="wasd-meters">
-                <div class="key-meter"><span>W</span><div class="bar-track"><div class="bar-fill" id="wBar"></div></div></div>
-                <div class="key-meter"><span>A</span><div class="bar-track"><div class="bar-fill" id="aBar"></div></div></div>
-                <div class="key-meter"><span>S</span><div class="bar-track"><div class="bar-fill" id="sBar"></div></div></div>
-                <div class="key-meter"><span>D</span><div class="bar-track"><div class="bar-fill" id="dBar"></div></div></div>
+
+              <div class="pad-cluster">
+                <h3>Right stick</h3>
+                <div class="dir-grid">
+                  <span></span><button class="pad-btn" data-btn="RS_UP">↑ <span class="bind-tag"
+                      data-bind="RS_UP">I</span></button><span></span>
+                  <button class="pad-btn" data-btn="RS_LEFT">← <span class="bind-tag"
+                      data-bind="RS_LEFT">J</span></button>
+                  <button class="pad-btn" data-btn="R3">R3 <span class="bind-tag" data-bind="R3">M</span></button>
+                  <button class="pad-btn" data-btn="RS_RIGHT">→ <span class="bind-tag"
+                      data-bind="RS_RIGHT">L</span></button>
+                  <span></span><button class="pad-btn" data-btn="RS_DOWN">↓ <span class="bind-tag"
+                      data-bind="RS_DOWN">K</span></button><span></span>
+                </div>
+              </div>
+
+              <div class="pad-cluster">
+                <h3>Face buttons</h3>
+                <div class="dir-grid">
+                  <span></span><button class="pad-btn face-y" data-btn="Y">Y <span class="bind-tag"
+                      data-bind="Y">Digit1</span></button><span></span>
+                  <button class="pad-btn face-x" data-btn="X">X <span class="bind-tag"
+                      data-bind="X">KeyF</span></button>
+                  <span></span>
+                  <button class="pad-btn face-b" data-btn="B">B <span class="bind-tag"
+                      data-bind="B">KeyC</span></button>
+                  <span></span><button class="pad-btn face-a" data-btn="A">A <span class="bind-tag"
+                      data-bind="A">Space</span></button><span></span>
+                </div>
               </div>
             </div>
           </div>
 
           <div class="hid-log" id="analogLog">
-            <div class="log-line muted">Connect your keyboard and click "Start Analog Test (0x36)" to test live Hall Effect travel depth. (Note: For actual PC games like Forza/GTA, we'll also hook this to ViGEmBus Xbox 360 driver once verified.)</div>
+            <div class="log-line muted">Click any button to rebind. Press F9 anytime to toggle Gamepad Mode.</div>
           </div>
         </div>
       </section>
@@ -236,4 +484,5 @@
 
   <script src="app.js"></script>
 </body>
+
 </html>
